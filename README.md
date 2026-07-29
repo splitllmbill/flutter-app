@@ -13,7 +13,7 @@ Smart expense-splitting app built with Flutter, featuring Supabase Authenticatio
 | Auth | Supabase Authentication |
 | Config | flutter_dotenv (`.env`) |
 | Charts | fl_chart |
-| Hosting / CI | Zoho Catalyst Web Hosting + GitHub Actions |
+| Hosting / CI | Cloudflare Pages + GitHub Actions |
 
 ## Features
 
@@ -201,28 +201,61 @@ The Flutter app sends `Authorization: Bearer <supabase_access_token>` in all API
 requests. The FastAPI backend validates the Supabase JWT against the project's JWKS
 endpoint and reads the user id from the `sub` claim.
 
-## Deployment (Zoho Catalyst Web Hosting)
+## Deployment (Cloudflare Pages)
 
-The web app is hosted on Catalyst in project **SplitLLM** (`46831000000013050`,
-org `60078340202`, IN DC) and served under `/app/`:
-`https://splitllm-60078340202.development.catalystserverless.in/app/index.html`.
+The web app is hosted on **Cloudflare Pages** and served from root (`/`).
+Production URL: `https://splitllm.com` (custom domain) or
+`https://splitllm.pages.dev` (Cloudflare default).
+
+The backend (FastAPI) stays on **Zoho Catalyst AppSail** — the Flutter app
+calls it via `API_BASE_URL`.
+
+### Automatic (CI)
+
+Every push to `main` triggers the GitHub Actions workflow which:
+1. Builds the Flutter web app (`flutter build web --release`)
+2. Deploys `build/web/` to Cloudflare Pages via `wrangler pages deploy`
+
+Required GitHub repo **secrets**:
+- `CLOUDFLARE_API_TOKEN` — create at https://dash.cloudflare.com/profile/api-tokens
+  with **Cloudflare Pages: Edit** permission
+- `CLOUDFLARE_ACCOUNT_ID` — found in the Cloudflare dashboard sidebar
+
+Required GitHub repo **variables** (same as before):
+- `API_BASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`
+
+### Manual deploy
 
 ```bash
-catalyst project:use SplitLLM --org 60078340202   # one-time binding
-sh scripts/build_client.sh                        # flutter build web -> client/
-catalyst deploy                                   # ships client/
+# One-time: install Wrangler
+npm install -g wrangler
+wrangler login
+
+# Build
+sh scripts/build_client.sh
+
+# Deploy
+wrangler pages deploy build/web --project-name=splitllm
 ```
 
-Notes:
+### Custom domain
 
-- **`--base-href /app/` is mandatory** (already in `scripts/build_client.sh`)
-  because Catalyst serves the client under `/app/`; without it the page spins
-  forever on a 404'd bootstrap JS. Re-check this if/when a custom domain or
-  production mapping changes the serving path.
+In the Cloudflare dashboard → Pages → splitllm → Custom domains → add
+`splitllm.com`. Since DNS is already on Cloudflare, the record is created
+automatically — no CNAME headaches.
+
+### SPA routing
+
+`web/_redirects` contains `/* /index.html 200` which ensures all routes are
+handled by Flutter's go_router (otherwise direct navigation to `/dashboard`
+would 404).
+
+### Notes
+
+- **No `--base-href` needed** — Cloudflare Pages serves from root (`/`),
+  unlike Catalyst which required `--base-href /app/`.
 - Dart-defines (`API_BASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`) come from
   `.env` locally; CI passes them from GitHub Actions variables.
-- CI deploys automatically on push to `main` (see
-  `.github/workflows/deploy.yml`; needs the `CATALYST_TOKEN` repo secret from
-  `catalyst token:generate`).
-- The API lives in a separate AppSail service — see the
+- The API lives on a separate Catalyst AppSail service — see the
   `github.com/splitllmbill/backend` repo.
+

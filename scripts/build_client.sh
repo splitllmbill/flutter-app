@@ -1,11 +1,14 @@
 #!/bin/sh
-# Build the Flutter web app and stage it into client/ for Catalyst hosting.
+# Build the Flutter web app for Cloudflare Pages deployment.
 # Reads dart-defines from .env (API_BASE_URL, SUPABASE_URL, ...).
+#
+# Output lands in build/web/ which Cloudflare Pages serves from root (/).
+# Locally: sh scripts/build_client.sh
+# CI:      called by the GitHub Actions deploy workflow.
 set -e
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 REPO_DIR=$(dirname "$SCRIPT_DIR")
-CLIENT_DIR="$REPO_DIR/client"
 
 # Turn .env into --dart-define flags
 DEFINES=""
@@ -20,15 +23,11 @@ fi
 
 echo "==> flutter build web"
 cd "$REPO_DIR"
-# Catalyst web hosting serves the client under /app/, so assets must resolve
-# relative to that path or the page spins forever on a 404'd bootstrap JS.
+# Cloudflare Pages serves from root (/), so no --base-href override needed
+# (Flutter defaults to base-href="/").
 # shellcheck disable=SC2086
-flutter build web --release --base-href /app/ $DEFINES
+flutter build web --release --tree-shake-icons $DEFINES
 
-echo "==> Staging build into $CLIENT_DIR"
-# client-package.json identifies the Catalyst client app — keep it
-mkdir -p "$CLIENT_DIR"
-find "$CLIENT_DIR" -mindepth 1 ! -name "client-package.json" -delete
-cp -R "$REPO_DIR/build/web/." "$CLIENT_DIR/"
-
-echo "==> Client ready. Run 'catalyst deploy' to ship the web app."
+echo "==> Build ready at build/web/"
+echo "    Cloudflare Pages CI will publish this directory automatically."
+echo "    To preview locally: cd build/web && python3 -m http.server 8080"

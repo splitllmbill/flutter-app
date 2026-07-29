@@ -9,7 +9,7 @@ independent mechanisms; use them together.
 | **Shorebird code push** | Dart code, over the air, no reinstall | Everywhere the app is installed | Shorebird account |
 | **Play internal testing** | Full APK/AAB via the store | Android testers/public | Play Console ($25 one-time) |
 
-Web needs none of this: redeploying to Catalyst updates every user on their next
+Web needs none of this: redeploying to Cloudflare Pages updates every user on their next
 load.
 
 ---
