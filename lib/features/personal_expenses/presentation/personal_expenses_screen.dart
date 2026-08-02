@@ -92,13 +92,20 @@ class _PersonalExpensesScreenState extends ConsumerState<PersonalExpensesScreen>
         });
         _loadExpenses();
       } else {
+        final msg = response.data['message']?.toString() ?? '';
+        if (msg.toLowerCase().contains('disabled')) {
+          throw Exception('LLM_DISABLED');
+        }
         throw Exception('Failed to parse LLM response');
       }
     } catch (e) {
+      final isDisabled = e.toString().contains('LLM_DISABLED');
       setState(() {
         _chatMessages.add({
           'role': 'assistant',
-          'content': 'Sorry, I could not process that. Try again with a clearer description.',
+          'content': isDisabled 
+              ? 'The AI expense assistant is currently disabled by the administrator.' 
+              : 'Sorry, I could not process that. Try again with a clearer description.',
         });
       });
     }
