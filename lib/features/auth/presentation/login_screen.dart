@@ -213,12 +213,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     if (msg.contains('user-not-found')) {
       return 'No account found with this email';
     }
-    if (msg.contains('wrong-password')) return 'Incorrect password';
+    if (msg.contains('wrong-password') || msg.contains('invalid login credentials')) return 'Incorrect email or password';
     if (msg.contains('email-already-in-use')) return 'Email already registered';
     if (msg.contains('weak-password')) return 'Password is too weak';
     if (msg.contains('invalid-email')) return 'Invalid email address';
     if (msg.contains('cancelled')) return 'Sign-in cancelled';
     if (msg.contains('network')) return 'Network error. Check your connection.';
+    if (msg.contains('email_not_confirmed') || msg.contains('email not confirmed')) return 'Please verify your email address before signing in.';
     return 'An error occurred. Please try again.';
   }
 
