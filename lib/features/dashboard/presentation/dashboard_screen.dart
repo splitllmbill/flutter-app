@@ -143,29 +143,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   }
 
   Widget _buildContent() {
-    final isWide = MediaQuery.of(context).size.width > 800;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // Summary cards
-        if (isWide)
-          Row(children: _buildSummaryCards().map((c) => Expanded(child: c)).toList())
-        else
-          ..._buildSummaryCards(),
-        const SizedBox(height: 24),
-
-        // Chart section
-        _buildChartSection(),
-        const SizedBox(height: 24),
-
-        // Quick actions
-        _buildQuickActions(),
-      ],
-    );
-  }
-
-  List<Widget> _buildSummaryCards() {
     // Backend contract: total_owed_to_you / total_you_owe /
     // personal_expenses + group_expenses, all in `currency`
     final totalOwed = (_summary?['total_owed_to_you'] ??
@@ -176,37 +153,26 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         (_summary?['total_you_owe'] ?? _summary?['totalOwe'] ?? 0).toDouble();
     final totalExpense = ((_summary?['personal_expenses'] ?? 0).toDouble() +
         (_summary?['group_expenses'] ?? 0).toDouble());
-    final currency = _summary?['currency'] as String?;
 
-    return [
-      _SummaryCard(
-        title: 'Total Expenses',
-        amount: totalExpense,
-        currency: currency,
-        icon: Icons.account_balance_wallet_rounded,
-        gradient: const LinearGradient(
-          colors: [Color(0xFF6C63FF), Color(0xFF4A42D9)],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DashboardSummaryCards(
+          totalExpense: totalExpense,
+          totalOwed: totalOwed,
+          totalOwe: totalOwe,
+          currency: _summary?['currency'] as String?,
         ),
-      ),
-      _SummaryCard(
-        title: 'You Are Owed',
-        amount: totalOwed,
-        currency: currency,
-        icon: Icons.arrow_downward_rounded,
-        gradient: const LinearGradient(
-          colors: [Color(0xFF00C853), Color(0xFF009624)],
-        ),
-      ),
-      _SummaryCard(
-        title: 'You Owe',
-        amount: totalOwe,
-        currency: currency,
-        icon: Icons.arrow_upward_rounded,
-        gradient: const LinearGradient(
-          colors: [Color(0xFFFF5252), Color(0xFFD32F2F)],
-        ),
-      ),
-    ];
+        const SizedBox(height: 24),
+
+        // Chart section
+        _buildChartSection(),
+        const SizedBox(height: 24),
+
+        // Quick actions
+        _buildQuickActions(),
+      ],
+    );
   }
 
   Widget _buildChartSection() {
@@ -362,6 +328,87 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   }
 }
 
+/// The three balance cards: side by side on desktop, a full-width stack on
+/// mobile.
+///
+/// The stretching matters — laid out with `CrossAxisAlignment.start` each card
+/// shrinks to the width of its own text, leaving a wide empty gutter down the
+/// right of a phone screen.
+class DashboardSummaryCards extends StatelessWidget {
+  final double totalExpense;
+  final double totalOwed;
+  final double totalOwe;
+  final String? currency;
+
+  const DashboardSummaryCards({
+    super.key,
+    required this.totalExpense,
+    required this.totalOwed,
+    required this.totalOwe,
+    this.currency,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cards = <Widget>[
+      _SummaryCard(
+        key: const ValueKey('summary-card-0'),
+        title: 'Total Expenses',
+        amount: totalExpense,
+        currency: currency,
+        icon: Icons.account_balance_wallet_rounded,
+        gradient: const LinearGradient(
+          colors: [Color(0xFF6C63FF), Color(0xFF4A42D9)],
+        ),
+      ),
+      _SummaryCard(
+        key: const ValueKey('summary-card-1'),
+        title: 'You Are Owed',
+        amount: totalOwed,
+        currency: currency,
+        icon: Icons.arrow_downward_rounded,
+        gradient: const LinearGradient(
+          colors: [Color(0xFF00C853), Color(0xFF009624)],
+        ),
+      ),
+      _SummaryCard(
+        key: const ValueKey('summary-card-2'),
+        title: 'You Owe',
+        amount: totalOwe,
+        currency: currency,
+        icon: Icons.arrow_upward_rounded,
+        gradient: const LinearGradient(
+          colors: [Color(0xFFFF5252), Color(0xFFD32F2F)],
+        ),
+      ),
+    ];
+
+    if (MediaQuery.of(context).size.width > 800) {
+      return IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < cards.length; i++) ...[
+              if (i > 0) const SizedBox(width: 12),
+              Expanded(child: cards[i]),
+            ],
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < cards.length; i++) ...[
+          if (i > 0) const SizedBox(height: 12),
+          cards[i],
+        ],
+      ],
+    );
+  }
+}
+
 class _SummaryCard extends StatelessWidget {
   final String title;
   final double amount;
@@ -370,6 +417,7 @@ class _SummaryCard extends StatelessWidget {
   final LinearGradient gradient;
 
   const _SummaryCard({
+    super.key,
     required this.title,
     required this.amount,
     this.currency,
@@ -380,7 +428,6 @@ class _SummaryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 12, right: 12),
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         gradient: gradient,
@@ -400,6 +447,8 @@ class _SummaryCard extends StatelessWidget {
           const SizedBox(height: 12),
           Text(
             title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: Colors.white.withValues(alpha: 0.8),
               fontSize: 13,
@@ -407,12 +456,19 @@ class _SummaryCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 4),
-          Text(
-            AppUtils.formatCurrency(amount, currency: currency),
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 24,
-              fontWeight: FontWeight.bold,
+          // Large balances would otherwise overflow the card on narrow
+          // screens and in the three-across desktop row.
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              AppUtils.formatCurrency(amount, currency: currency),
+              maxLines: 1,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 24,
+                fontWeight: FontWeight.bold,
+              ),
             ),
           ),
         ],

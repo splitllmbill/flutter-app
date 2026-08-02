@@ -6,6 +6,7 @@ import '../../../core/providers.dart';
 import '../../../core/services/receipt_scanner.dart';
 
 import '../../../core/utils/app_theme.dart';
+import '../../../core/utils/error_messages.dart';
 
 class CreateExpenseScreen extends ConsumerStatefulWidget {
   final String? type;
@@ -163,7 +164,7 @@ class _CreateExpenseScreenState extends ConsumerState<CreateExpenseScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not read receipt: $e')),
+          SnackBar(content: Text(friendlyError(e, fallback: 'Could not read receipt.'))),
         );
       }
     } finally {

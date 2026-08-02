@@ -30,14 +30,14 @@ final routerProvider = Provider<GoRouter>((ref) {
 
   return GoRouter(
     navigatorKey: _rootNavigatorKey,
-    initialLocation: '/landing',
+    initialLocation: '/',
     // Unknown locations (stale links, auth deep-link callbacks such as
     // com.splitllm.app://login-callback) land safely instead of erroring;
     // the redirect below then sends signed-in users to /home.
-    onException: (context, state, router) => router.go('/landing'),
+    onException: (context, state, router) => router.go('/'),
     redirect: (context, state) {
       final isLoggingIn = state.matchedLocation == '/login';
-      final isLanding = state.matchedLocation == '/landing';
+      final isLanding = state.matchedLocation == '/';
       final isPayment = state.matchedLocation.startsWith('/payments');
       final isLegal = state.matchedLocation == '/privacy' ||
           state.matchedLocation == '/terms';
@@ -46,7 +46,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       if (isPayment || isLegal) return null;
 
       if (!isAuthenticated && !isLoggingIn && !isLanding) {
-        return '/landing';
+        return '/';
       }
 
       if (isAuthenticated && (isLoggingIn || isLanding)) {
@@ -56,10 +56,16 @@ final routerProvider = Provider<GoRouter>((ref) {
       return null;
     },
     routes: [
-      // Landing route
+      // Landing route — the public home page for signed-out visitors.
+      GoRoute(
+        path: '/',
+        builder: (context, state) => const LandingScreen(),
+      ),
+
+      // Kept so existing links and bookmarks to the old landing URL still work.
       GoRoute(
         path: '/landing',
-        builder: (context, state) => const LandingScreen(),
+        redirect: (context, state) => '/',
       ),
 
       // Login route (no shell)

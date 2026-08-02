@@ -6,6 +6,7 @@ import '../../../core/providers.dart';
 import '../../../core/services/receipt_scanner.dart';
 import '../../../core/utils/app_theme.dart';
 import '../../../core/utils/helpers.dart';
+import '../../../core/utils/error_messages.dart';
 
 class ShareBillScreen extends ConsumerStatefulWidget {
   /// Split context: 'event' (group expense) or 'friend'. Null = ad-hoc split
@@ -112,7 +113,7 @@ class _ShareBillScreenState extends ConsumerState<ShareBillScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not read receipt: $e')),
+          SnackBar(content: Text(friendlyError(e, fallback: 'Could not read receipt.'))),
         );
       }
     } finally {

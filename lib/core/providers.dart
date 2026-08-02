@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'services/auth_service.dart';
 import 'services/api_client.dart';
 
@@ -23,6 +24,35 @@ final authStateProvider = StreamProvider<AppUser?>((ref) {
 final isAuthenticatedProvider = Provider<bool>((ref) {
   final authState = ref.watch(authStateProvider);
   return authState.whenOrNull(data: (user) => user != null) ?? false;
+});
+
+/// Key under which the login screen caches an invite code whose /db/signup
+/// call could not run yet (email-confirmation signups return no session).
+const pendingInviteCodeKey = 'pendingInviteCode';
+
+/// Makes sure the signed-in user also exists in the backend before any
+/// authenticated screen calls the API.
+///
+/// The login screen registers via /db/login, but two entry paths skip it
+/// entirely: confirming a signup email (the link signs the user in and drops
+/// them straight into the app) and an OAuth redirect. Those users reached the
+/// app authenticated but unknown to Mongo, so every request failed with
+/// "Invite code is required for registration" (HTTP 400).
+final backendRegistrationProvider = FutureProvider<void>((ref) async {
+  final isAuth = ref.watch(isAuthenticatedProvider);
+  if (!isAuth) return;
+
+  final api = ref.watch(apiClientProvider);
+  final prefs = await SharedPreferences.getInstance();
+  final pendingInvite = prefs.getString(pendingInviteCodeKey) ?? '';
+
+  await api.post('/db/login', data: {
+    if (pendingInvite.isNotEmpty) 'inviteCode': pendingInvite,
+  });
+
+  // Only clear once the backend has accepted it, so a failed attempt can be
+  // retried on the next launch.
+  await prefs.remove(pendingInviteCodeKey);
 });
 
 /// Fetch user account from backend (including role).

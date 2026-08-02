@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../utils/app_theme.dart';
+import '../utils/error_messages.dart';
 import '../providers.dart';
 import '../services/update_service.dart';
 
@@ -30,7 +31,7 @@ class _ShellScreenState extends ConsumerState<ShellScreen> {
     }
   }
 
-  int _getSelectedIndex(BuildContext context) {
+  int _getSelectedIndex(BuildContext context, bool isAdmin) {
     final location = GoRouterState.of(context).matchedLocation;
     if (location.startsWith('/home')) return 0;
     if (location.startsWith('/event') || location.startsWith('/create-event')) {
@@ -39,9 +40,15 @@ class _ShellScreenState extends ConsumerState<ShellScreen> {
     if (location.startsWith('/friend') || location.startsWith('/add-friend')) {
       return 2;
     }
-    if (location.startsWith('/personal-expenses')) return 3;
+    if (location.startsWith('/personal-expenses') ||
+        location.startsWith('/expense') ||
+        location.startsWith('/createExpense')) {
+      return 3;
+    }
     if (location.startsWith('/user-account')) return 4;
-    if (location.startsWith('/admin')) return 5;
+    // The Admin destination only exists once the account has loaded and
+    // reports role=admin; selecting index 5 before then would be out of range.
+    if (location.startsWith('/admin')) return isAdmin ? 5 : 0;
     return 0;
   }
 
@@ -64,10 +71,19 @@ class _ShellScreenState extends ConsumerState<ShellScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final selectedIndex = _getSelectedIndex(context);
     final isWideScreen = MediaQuery.of(context).size.width >= 800;
     final accountAsync = ref.watch(userAccountProvider);
     final isAdmin = accountAsync.value?['role'] == 'admin';
+    final selectedIndex = _getSelectedIndex(context, isAdmin);
+
+    // Hold the authenticated screens back until the backend user exists,
+    // otherwise their initState requests race registration and 400.
+    final registration = ref.watch(backendRegistrationProvider);
+    final content = registration.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (error, _) => _RegistrationError(error: error),
+      data: (_) => widget.child,
+    );
 
     if (isWideScreen) {
       return Scaffold(
@@ -87,18 +103,72 @@ class _ShellScreenState extends ConsumerState<ShellScreen> {
               ),
             ),
             const VerticalDivider(width: 1),
-            Expanded(child: widget.child),
+            Expanded(child: content),
           ],
         ),
       );
     }
 
     return Scaffold(
-      body: widget.child,
+      body: content,
       bottomNavigationBar: _BottomNavBar(
         selectedIndex: selectedIndex,
         isAdmin: isAdmin,
         onItemTapped: (index) => _onItemTapped(context, index),
+      ),
+    );
+  }
+}
+
+/// Shown when the signed-in user could not be registered with the backend.
+///
+/// The common cause is a signup that never carried a valid invite code, which
+/// leaves an authenticated session that no API call will accept — so the only
+/// way out is signing back in with one.
+class _RegistrationError extends ConsumerWidget {
+  final Object error;
+
+  const _RegistrationError({required this.error});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final message = friendlyError(
+      error,
+      fallback: "We couldn't finish setting up your account.",
+    );
+
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(Icons.person_off_outlined,
+                size: 64, color: AppTheme.textSecondary),
+            const SizedBox(height: 16),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: AppTheme.textSecondary),
+            ),
+            const SizedBox(height: 24),
+            Wrap(
+              spacing: 12,
+              alignment: WrapAlignment.center,
+              children: [
+                OutlinedButton(
+                  onPressed: () =>
+                      ref.invalidate(backendRegistrationProvider),
+                  child: const Text('Retry'),
+                ),
+                ElevatedButton(
+                  onPressed: () => ref.read(authServiceProvider).signOut(),
+                  child: const Text('Back to sign in'),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

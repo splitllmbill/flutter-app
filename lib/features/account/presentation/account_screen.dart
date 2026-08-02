@@ -9,6 +9,7 @@ import '../../../core/constants/currencies.dart';
 import '../../../core/providers.dart';
 import '../../../core/utils/app_theme.dart';
 import '../../../core/utils/helpers.dart';
+import '../../../core/utils/error_messages.dart';
 
 class AccountScreen extends ConsumerStatefulWidget {
   const AccountScreen({super.key});
@@ -58,7 +59,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
       if (!mounted) return;
       setState(() => _isLoading = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed to load account details: $e')),
+        SnackBar(content: Text(friendlyError(e, fallback: 'Failed to load account details.'))),
       );
     }
   }
@@ -138,9 +139,8 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
         final authService = ref.read(authServiceProvider);
         await authService.updatePassword(newPasswordController.text);
         // Also update backend
-        await ref.read(apiClientProvider).put('/db/changePassword', data: {
-          'password': newPasswordController.text,
-        });
+        // Supabase holds the credential; this only notifies the backend.
+        await ref.read(apiClientProvider).put('/db/changePassword', data: {});
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -294,13 +294,13 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     setState(() => _isLoading = true);
     try {
       await ref.read(apiClientProvider).delete('/db/user/account');
-      // Signing out flips the auth state; the router lands on /landing.
+      // Signing out flips the auth state; the router lands on /.
       await ref.read(authServiceProvider).signOut();
     } catch (e) {
       if (!mounted) return;
       setState(() => _isLoading = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed to delete account: $e')),
+        SnackBar(content: Text(friendlyError(e, fallback: 'Failed to delete account.'))),
       );
     }
   }

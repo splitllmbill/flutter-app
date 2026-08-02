@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/providers.dart';
 import '../../../core/utils/app_theme.dart';
+import '../../../core/utils/error_messages.dart';
 
 class AdminDashboardScreen extends ConsumerStatefulWidget {
   const AdminDashboardScreen({super.key});
@@ -51,7 +52,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> wit
       if (!mounted) return;
       setState(() => _isLoading = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed to load admin data: $e')),
+        SnackBar(content: Text(friendlyError(e, fallback: 'Failed to load admin data.'))),
       );
     }
   }

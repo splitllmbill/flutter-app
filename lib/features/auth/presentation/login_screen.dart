@@ -92,9 +92,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         final prefs = await SharedPreferences.getInstance();
         final pendingInvite = prefs.getString('pendingInviteCode') ?? '';
         try {
+          // No password: Supabase already authenticated us and the backend
+          // stores no copy, so sending one would leak it for nothing.
           await apiClient.post('/db/login', data: {
             'email': _emailController.text.trim(),
-            'password': _passwordController.text,
             if (pendingInvite.isNotEmpty) 'inviteCode': pendingInvite,
           });
           await prefs.remove('pendingInviteCode');
@@ -155,7 +156,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           await apiClient.post('/db/signup', data: {
             'email': _emailController.text.trim(),
             'name': _nameController.text.trim(),
-            'password': _passwordController.text,
             'inviteCode': _inviteCodeController.text.trim(),
           });
           await prefs.remove('pendingInviteCode');
@@ -186,15 +186,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
 
     try {
       final authService = ref.read(authServiceProvider);
-      final apiClient = ref.read(apiClientProvider);
-      
+
       final success = await authService.signInWithGoogle();
       if (success) {
-        // Register with backend (this might run after redirect depending on OAuth flow)
-        try {
-          await apiClient.post('/db/login');
-        } catch (_) {}
-        
+        // Registration itself is handled by backendRegistrationProvider, which
+        // also covers the redirect flow where this callback never runs.
         if (mounted) context.go('/home');
       }
     } on Exception catch (e) {
