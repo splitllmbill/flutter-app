@@ -21,6 +21,8 @@ import '../../features/account/presentation/account_screen.dart';
 import '../../features/legal/presentation/legal_screen.dart';
 import '../../features/settlements/presentation/payment_screen.dart';
 import '../../features/admin/presentation/admin_dashboard_screen.dart';
+import '../../features/activity/presentation/activity_screen.dart';
+import '../../features/cards/presentation/cards_screen.dart';
 
 final _rootNavigatorKey = GlobalKey<NavigatorState>();
 final _shellNavigatorKey = GlobalKey<NavigatorState>();
@@ -184,6 +186,14 @@ final routerProvider = Provider<GoRouter>((ref) {
             builder: (context, state) => CreateExpenseScreen(
               expenseId: state.pathParameters['expenseId'],
             ),
+          ),
+          GoRoute(
+            path: '/activity',
+            builder: (context, state) => const ActivityScreen(),
+          ),
+          GoRoute(
+            path: '/cards',
+            builder: (context, state) => const CardsScreen(),
           ),
           GoRoute(
             path: '/admin',

@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/constants/currencies.dart';
 import '../../../core/providers.dart';
 import '../../../core/utils/app_theme.dart';
+import '../../../core/widgets/fx_rates_editor.dart';
 
 class CreateEventScreen extends ConsumerStatefulWidget {
   final String? eventId;
@@ -20,6 +21,8 @@ class _CreateEventScreenState extends ConsumerState<CreateEventScreen> {
   final _memberEmailController = TextEditingController();
   final List<String> _memberEmails = [];
   String _currency = Currencies.defaultCode;
+  Map<String, double> _fxRates = {};
+  bool _simplifyDebts = false;
   bool _hasExpenses = false;
   bool _isLoading = false;
   bool _isEditing = false;
@@ -66,6 +69,8 @@ class _CreateEventScreenState extends ConsumerState<CreateEventScreen> {
             data['eventName'] ?? data['title'] ?? data['name'] ?? '';
         _descriptionController.text = data['description'] ?? '';
         _currency = data['currency'] ?? Currencies.defaultCode;
+        _fxRates = parseFxRates(data['fxRates']);
+        _simplifyDebts = data['simplifyDebts'] == true;
         _hasExpenses = (data['expenses'] as List?)?.isNotEmpty ?? false;
         final users = data['users'];
         if (users is List) {
@@ -105,6 +110,8 @@ class _CreateEventScreenState extends ConsumerState<CreateEventScreen> {
         'description': _descriptionController.text.trim(),
         'users': _memberEmails,
         'currency': _currency,
+        'fxRates': _fxRates,
+        'simplifyDebts': _simplifyDebts,
       };
 
       if (_isEditing) {
@@ -195,6 +202,34 @@ class _CreateEventScreenState extends ConsumerState<CreateEventScreen> {
                               ? null
                               : (v) => setState(() =>
                                   _currency = v ?? Currencies.defaultCode),
+                        ),
+                        const SizedBox(height: 24),
+                        FxRatesEditor(
+                          baseCurrency: _currency,
+                          rates: _fxRates,
+                          onChanged: (next) =>
+                              setState(() => _fxRates = next),
+                          helperText:
+                              'Set what a foreign currency cost this group. '
+                              'Expenses entered in that currency convert at '
+                              'this rate; each expense can still override it.',
+                        ),
+                        const SizedBox(height: 16),
+                        Card(
+                          child: SwitchListTile(
+                            value: _simplifyDebts,
+                            onChanged: (v) =>
+                                setState(() => _simplifyDebts = v),
+                            title: const Text('Simplify debts'),
+                            subtitle: const Text(
+                              'Settle the whole group in the fewest transfers. '
+                              'Everyone still pays or receives the same total, '
+                              'but you may pay someone you never shared a bill '
+                              'with.',
+                              style: TextStyle(fontSize: 12),
+                            ),
+                            secondary: const Icon(Icons.call_merge),
+                          ),
                         ),
                         const SizedBox(height: 24),
                         const Text(

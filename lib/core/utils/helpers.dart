@@ -69,3 +69,17 @@ class AppUtils {
     return trimmed.isEmpty ? 'U' : trimmed[0].toUpperCase();
   }
 }
+
+/// Coerce a JSON list-of-objects response into a typed list.
+///
+/// Dio hands back `List<dynamic>` of `Map<dynamic, dynamic>`, which every list
+/// screen otherwise re-casts by hand. Anything that isn't a list of objects
+/// yields an empty list, so a malformed response renders empty instead of
+/// throwing inside `setState`.
+List<Map<String, dynamic>> asMapList(dynamic data) {
+  if (data is! List) return const [];
+  return data
+      .whereType<Map>()
+      .map((e) => Map<String, dynamic>.from(e))
+      .toList();
+}

@@ -7,6 +7,7 @@ import '../../../core/services/receipt_scanner.dart';
 
 import '../../../core/utils/app_theme.dart';
 import '../../../core/utils/error_messages.dart';
+import '../../../core/widgets/fx_rates_editor.dart';
 
 class CreateExpenseScreen extends ConsumerStatefulWidget {
   final String? type;
@@ -40,6 +41,12 @@ class _CreateExpenseScreenState extends ConsumerState<CreateExpenseScreen> {
   bool _isEditing = false;
   bool _isScanning = false;
 
+  /// The currency amounts are stored in for this context — the group's, or
+  /// the user's default. A rate is only needed when [_currency] differs.
+  String _baseCurrency = Currencies.defaultCode;
+  final _fxRateController = TextEditingController();
+  bool _hasKnownRate = true;
+
   final _categories = [
     'General',
     'Food',
@@ -70,6 +77,7 @@ class _CreateExpenseScreenState extends ConsumerState<CreateExpenseScreen> {
     _titleController.dispose();
     _amountController.dispose();
     _descriptionController.dispose();
+    _fxRateController.dispose();
     super.dispose();
   }
 
@@ -81,17 +89,44 @@ class _CreateExpenseScreenState extends ConsumerState<CreateExpenseScreen> {
       if (widget.type == 'event' && widget.contextId != null) {
         final response = await api.get('/db/event/${widget.contextId}');
         if (mounted) {
-          setState(() => _currency =
-              response.data['currency'] ?? Currencies.defaultCode);
+          setState(() {
+            _baseCurrency =
+                response.data['currency'] ?? Currencies.defaultCode;
+            _currency = _baseCurrency;
+          });
         }
       } else {
         final response = await api.get('/db/user/account');
         if (mounted) {
-          setState(() => _currency =
-              response.data['defaultCurrency'] ?? Currencies.defaultCode);
+          setState(() {
+            _baseCurrency =
+                response.data['defaultCurrency'] ?? Currencies.defaultCode;
+            _currency = _baseCurrency;
+          });
         }
       }
     } catch (_) {}
+  }
+
+  Future<void> _refreshFxRate() async {
+    if (_currency == _baseCurrency) {
+      setState(() {
+        _hasKnownRate = true;
+        _fxRateController.clear();
+      });
+      return;
+    }
+    final lookup = await fetchFxRate(
+      ref.read(apiClientProvider),
+      from: _currency,
+      to: _baseCurrency,
+      eventId: widget.type == 'event' ? widget.contextId : null,
+    );
+    if (!mounted) return;
+    setState(() {
+      _hasKnownRate = lookup.known;
+      if (lookup.known) _fxRateController.text = '${lookup.rate}';
+    });
   }
 
   Future<void> _loadExpense() async {
@@ -107,6 +142,17 @@ class _CreateExpenseScreenState extends ConsumerState<CreateExpenseScreen> {
         _selectedCategory = data['category'] ?? 'General';
         _selectedPaidBy = data['paidBy'] ?? data['paid_by'];
         _currency = data['currency'] ?? Currencies.defaultCode;
+        _baseCurrency = data['baseCurrency'] ?? _currency;
+        if (data['fxRate'] != null) {
+          _fxRateController.text = '${data['fxRate']}';
+        }
+        // Carry the expense's own date through the edit. Without this the
+        // form had no date to send back and every edit silently re-dated the
+        // expense to today.
+        final existingDate = data['date']?.toString();
+        if (existingDate != null && existingDate.isNotEmpty) {
+          _date = DateTime.tryParse(existingDate)?.toIso8601String();
+        }
         _isLoading = false;
       });
     } catch (e) {
@@ -200,6 +246,9 @@ class _CreateExpenseScreenState extends ConsumerState<CreateExpenseScreen> {
         'category': _selectedCategory,
         'description': _descriptionController.text.trim(),
         'currency': _currency,
+        if (_currency != _baseCurrency &&
+            double.tryParse(_fxRateController.text.trim()) != null)
+          'fxRate': double.parse(_fxRateController.text.trim()),
         if (_selectedPaidBy != null) 'paidBy': _selectedPaidBy,
         if (widget.type == 'event') 'eventId': widget.contextId,
         if (widget.type == 'friend') 'friendId': widget.contextId,
@@ -332,12 +381,27 @@ class _CreateExpenseScreenState extends ConsumerState<CreateExpenseScreen> {
                                               Text('${c.symbol} ${c.code}'),
                                         ))
                                     .toList(),
-                                onChanged: (v) => setState(() =>
-                                    _currency = v ?? Currencies.defaultCode),
+                                onChanged: (v) {
+                                  setState(() =>
+                                      _currency = v ?? Currencies.defaultCode);
+                                  _refreshFxRate();
+                                },
                               ),
                             ),
                           ],
                         ),
+                        if (_currency != _baseCurrency) ...[
+                          const SizedBox(height: 16),
+                          FxRateField(
+                            controller: _fxRateController,
+                            currency: _currency,
+                            baseCurrency: _baseCurrency,
+                            hasKnownRate: _hasKnownRate,
+                            amount: double.tryParse(
+                                _amountController.text.trim()),
+                            onChanged: () => setState(() {}),
+                          ),
+                        ],
                         const SizedBox(height: 16),
 
                         // Category dropdown

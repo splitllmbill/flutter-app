@@ -14,7 +14,19 @@ class ExpenseModel {
   final String? description;
   final String? friendId;
   final bool? isSettled;
+
+  /// Currency the amount was entered in.
   final String? currency;
+
+  /// Currency the expense is stored and balanced in — the group's, or the
+  /// creator's default. Equal to [currency] when no conversion happened.
+  final String? baseCurrency;
+
+  /// [amount] expressed in [baseCurrency].
+  final double? convertedAmount;
+
+  /// Rate applied: one unit of [currency] in [baseCurrency].
+  final double? fxRate;
 
   ExpenseModel({
     this.id,
@@ -31,6 +43,9 @@ class ExpenseModel {
     this.friendId,
     this.isSettled,
     this.currency,
+    this.baseCurrency,
+    this.convertedAmount,
+    this.fxRate,
   });
 
   factory ExpenseModel.fromJson(Map<String, dynamic> json) {
@@ -53,6 +68,9 @@ class ExpenseModel {
       friendId: json['friendId'] ?? json['friend_id'],
       isSettled: json['isSettled'] ?? json['is_settled'],
       currency: json['currency'],
+      baseCurrency: json['baseCurrency'],
+      convertedAmount: (json['convertedAmount'] as num?)?.toDouble(),
+      fxRate: (json['fxRate'] as num?)?.toDouble(),
     );
   }
 

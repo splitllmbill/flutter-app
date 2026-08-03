@@ -6,6 +6,7 @@ import '../../../core/models/expense_model.dart';
 import '../../../core/utils/app_theme.dart';
 import '../../../core/utils/helpers.dart';
 import '../../../core/utils/date_utils.dart';
+import '../../../core/utils/error_messages.dart';
 
 class FriendDetailScreen extends ConsumerStatefulWidget {
   final String friendId;
@@ -19,6 +20,7 @@ class _FriendDetailScreenState extends ConsumerState<FriendDetailScreen> {
   Map<String, dynamic>? _friendData;
   List<ExpenseModel> _expenses = [];
   List<Map<String, dynamic>> _rawExpenses = [];
+  List<Map<String, dynamic>> _pendingSettlements = [];
   bool _isLoading = true;
 
   @override
@@ -31,17 +33,23 @@ class _FriendDetailScreenState extends ConsumerState<FriendDetailScreen> {
     setState(() => _isLoading = true);
     try {
       final api = ref.read(apiClientProvider);
-      final response =
-          await api.get('/db/user/expense/friend/${widget.friendId}');
-      final data = response.data;
+      final results = await Future.wait([
+        api.get('/db/user/expense/friend/${widget.friendId}'),
+        api.get('/db/settlements'),
+      ]);
+      final data = results[0].data;
+      final settlements = results[1].data;
       setState(() {
         _friendData = data;
         final expList = data['expenses'] ?? [];
-        _rawExpenses = (expList as List)
-            .map<Map<String, dynamic>>((e) => Map<String, dynamic>.from(e))
-            .toList();
+        _rawExpenses = asMapList(expList);
         _expenses =
             _rawExpenses.map<ExpenseModel>(ExpenseModel.fromJson).toList();
+        _pendingSettlements = asMapList(settlements)
+            .where((s) =>
+                s['payerId'] == widget.friendId ||
+                s['payeeId'] == widget.friendId)
+            .toList();
         _isLoading = false;
       });
     } catch (e) {
@@ -49,43 +57,153 @@ class _FriendDetailScreenState extends ConsumerState<FriendDetailScreen> {
     }
   }
 
-  Future<void> _settleUp() async {
+  /// Start a settle-up.
+  ///
+  /// The wording differs by direction because the outcome does: if you owe the
+  /// money you can only *claim* to have paid it, and your friend confirms. If
+  /// you are the one owed, your click is the confirmation — nobody else could
+  /// dispute receiving it — so it completes straight away.
+  Future<void> _settleUp({required bool youOwe}) async {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Settle Up'),
-        content: const Text('Mark all expenses with this friend as settled?'),
+        title: Text(youOwe ? 'Mark as paid' : 'Settle up'),
+        content: Text(
+          youOwe
+              ? 'We\'ll let them know you\'ve paid. The balance clears once '
+                  'they confirm they received it.'
+              : 'This records that they\'ve paid you and clears the balance. '
+                  'You\'ll both get an email.',
+        ),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
               child: const Text('Cancel')),
           ElevatedButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Settle'),
+            child: Text(youOwe ? 'I\'ve paid' : 'Settle'),
           ),
         ],
       ),
     );
+    if (confirm != true) return;
 
-    if (confirm == true) {
-      try {
-        await ref.read(apiClientProvider).post(
-              '/db/user/expense/friend/${widget.friendId}/settleup',
-            );
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content: Text('Settled up!'),
-              backgroundColor: AppTheme.successColor),
-        );
-        _loadData();
-      } catch (e) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Failed to settle')),
-        );
-      }
+    try {
+      final res = await ref.read(apiClientProvider).post(
+            '/db/user/expense/friend/${widget.friendId}/settleup',
+          );
+      if (!mounted) return;
+      final data = Map<String, dynamic>.from(res.data);
+      final pending = data['status'] == 'pending';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(data['message']?.toString() ?? 'Settled up!'),
+          backgroundColor:
+              data['success'] == 'true' && !pending ? AppTheme.successColor : null,
+        ),
+      );
+      _loadData();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+            content: Text(friendlyError(e, fallback: 'Failed to settle.'))),
+      );
     }
+  }
+
+  Future<void> _respondToSettlement(String id, {required bool accept}) async {
+    try {
+      await ref
+          .read(apiClientProvider)
+          .post('/db/settlements/$id/${accept ? 'confirm' : 'reject'}');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(accept ? 'Confirmed — settled up!' : 'Declined.'),
+          backgroundColor: accept ? AppTheme.successColor : null,
+        ),
+      );
+      _loadData();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+            content:
+                Text(friendlyError(e, fallback: 'Could not update that.'))),
+      );
+    }
+  }
+
+  /// Banner for a settle-up that hasn't completed: either theirs to confirm,
+  /// or ours waiting on them.
+  Widget _buildPendingSettlement(Map<String, dynamic> settlement) {
+    final awaitingYou = settlement['awaitingYou'] == true;
+    final amount = AppUtils.formatCurrency(
+      (settlement['amount'] ?? 0).toDouble(),
+      currency: settlement['currency'] as String?,
+    );
+    final payerName = settlement['payerName'] ?? 'Your friend';
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 16),
+      color: AppTheme.primaryColor.withValues(alpha: 0.08),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.hourglass_top,
+                    size: 18, color: AppTheme.primaryColor),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    awaitingYou
+                        ? '$payerName says they paid you $amount'
+                        : 'Waiting for confirmation of your $amount payment',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              awaitingYou
+                  ? 'Your balance stays as it is until you confirm you received it.'
+                  : 'They\'ll get an email asking them to confirm. Nothing has '
+                      'moved yet.',
+              style: const TextStyle(
+                  color: AppTheme.textSecondary, fontSize: 12),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton(
+                  onPressed: () => _respondToSettlement(
+                      settlement['id'] as String,
+                      accept: false),
+                  style: TextButton.styleFrom(
+                      foregroundColor: AppTheme.errorColor),
+                  child: Text(awaitingYou ? 'Not received' : 'Cancel it'),
+                ),
+                if (awaitingYou) ...[
+                  const SizedBox(width: 8),
+                  ElevatedButton(
+                    onPressed: () => _respondToSettlement(
+                        settlement['id'] as String,
+                        accept: true),
+                    child: const Text('Confirm received'),
+                  ),
+                ],
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -108,11 +226,13 @@ class _FriendDetailScreenState extends ConsumerState<FriendDetailScreen> {
           onPressed: () => context.go('/friends'),
         ),
         actions: [
-          if (balance != 0)
+          // Hidden while a settle-up is already waiting: the banner below is
+          // the only sensible next action then.
+          if (balance != 0 && _pendingSettlements.isEmpty)
             TextButton.icon(
-              onPressed: _settleUp,
+              onPressed: () => _settleUp(youOwe: balance < 0),
               icon: const Icon(Icons.handshake, size: 18),
-              label: const Text('Settle'),
+              label: Text(balance < 0 ? 'I\'ve paid' : 'Settle'),
             ),
         ],
       ),
@@ -133,6 +253,8 @@ class _FriendDetailScreenState extends ConsumerState<FriendDetailScreen> {
               child: ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
+                  ..._pendingSettlements.map(_buildPendingSettlement),
+
                   // Balance card
                   Container(
                     padding: const EdgeInsets.all(20),

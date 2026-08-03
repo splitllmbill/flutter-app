@@ -20,4 +20,21 @@ void main() {
     final router = container.read(routerProvider);
     expect(router.configuration.findMatch(Uri.parse('/landing')).isError, isFalse);
   });
+
+  test('the activity feed has a route', () => _expectRoute('/activity'));
+
+  test('the credit-card list has a route', () => _expectRoute('/cards'));
+}
+
+/// The new screens are only reachable from the Account list, so a typo in a
+/// path would fail silently at runtime rather than at build time.
+void _expectRoute(String path) {
+  final container = ProviderContainer();
+  addTearDown(container.dispose);
+  final router = container.read(routerProvider);
+  expect(
+    router.configuration.findMatch(Uri.parse(path)).isError,
+    isFalse,
+    reason: '$path should resolve to a route',
+  );
 }

@@ -161,6 +161,22 @@ class _ExpenseDetailScreenState extends ConsumerState<ExpenseDetailScreen> {
                                     color: AppTheme.primaryColor,
                                   ),
                                 ),
+                                // Show the conversion whenever one happened,
+                                // so the rate that produced the balance is
+                                // visible rather than implicit.
+                                if (_expense!.baseCurrency != null &&
+                                    _expense!.baseCurrency !=
+                                        _expense!.currency) ...[
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    '= ${AppUtils.formatCurrency(_expense!.convertedAmount ?? 0, currency: _expense!.baseCurrency)} '
+                                    '${_expense!.baseCurrency} '
+                                    '(1 ${_expense!.currency} = ${_expense!.fxRate})',
+                                    style: const TextStyle(
+                                        color: AppTheme.textSecondary,
+                                        fontSize: 13),
+                                  ),
+                                ],
                                 if (_expense!.description != null &&
                                     _expense!.description!.isNotEmpty) ...[
                                   const SizedBox(height: 12),

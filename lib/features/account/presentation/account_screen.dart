@@ -10,6 +10,7 @@ import '../../../core/providers.dart';
 import '../../../core/utils/app_theme.dart';
 import '../../../core/utils/helpers.dart';
 import '../../../core/utils/error_messages.dart';
+import '../../../core/widgets/fx_rates_editor.dart';
 
 class AccountScreen extends ConsumerStatefulWidget {
   const AccountScreen({super.key});
@@ -25,6 +26,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
   final _nameController = TextEditingController();
   final _upiController = TextEditingController();
   String _defaultCurrency = Currencies.defaultCode;
+  Map<String, double> _fxRates = {};
   List<dynamic> _invitedUsers = [];
 
   @override
@@ -53,6 +55,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
         _upiController.text = _account?['upiId'] ?? _account?['upi_id'] ?? '';
         _defaultCurrency =
             _account?['defaultCurrency'] ?? Currencies.defaultCode;
+        _fxRates = parseFxRates(_account?['fxRates']);
         _isLoading = false;
       });
     } catch (e) {
@@ -73,6 +76,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
         'name': newName,
         'upiId': newUpi,
         'defaultCurrency': _defaultCurrency,
+        'fxRates': _fxRates,
       });
       
       // Also update Supabase metadata so the auth provider sees the new name
@@ -89,6 +93,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
           _account!['name'] = newName;
           _account!['upiId'] = newUpi;
           _account!['defaultCurrency'] = _defaultCurrency;
+          _account!['fxRates'] = _fxRates;
         }
       });
       ScaffoldMessenger.of(context).showSnackBar(
@@ -567,6 +572,26 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                         onTap: () => setState(() => _isEditing = true),
                       ),
                       _buildActionTile(
+                        icon: Icons.swap_horiz,
+                        title: 'Exchange Rates',
+                        subtitle: _fxRates.isEmpty
+                            ? 'Not set — foreign amounts count as $_defaultCurrency'
+                            : '${_fxRates.length} rate${_fxRates.length == 1 ? '' : 's'} into $_defaultCurrency',
+                        onTap: _editFxRates,
+                      ),
+                      _buildActionTile(
+                        icon: Icons.credit_card,
+                        title: 'Credit Card Bills',
+                        subtitle: 'Reminders 10 and 5 days before each due date',
+                        onTap: () => context.push('/cards'),
+                      ),
+                      _buildActionTile(
+                        icon: Icons.history,
+                        title: 'Activity',
+                        subtitle: 'Who changed what — and undo it',
+                        onTap: () => context.push('/activity'),
+                      ),
+                      _buildActionTile(
                         icon: Icons.account_balance,
                         title: 'UPI Settings',
                         subtitle: _upiController.text.isNotEmpty
@@ -626,6 +651,49 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
               ),
             ),
     );
+  }
+
+  /// Edit the personal rate table, then persist it on close.
+  ///
+  /// This table is what converts one-to-one and solo expenses; groups carry
+  /// their own. Without it those amounts were silently counted at 1.0.
+  Future<void> _editFxRates() async {
+    var draft = Map<String, double>.from(_fxRates);
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Your exchange rates'),
+          content: SizedBox(
+            width: 420,
+            child: SingleChildScrollView(
+              child: FxRatesEditor(
+                baseCurrency: _defaultCurrency,
+                rates: draft,
+                onChanged: (next) => setDialogState(() => draft = next),
+                helperText:
+                    'Used for expenses with friends and your own expenses. '
+                    'Groups use their own rates instead.',
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (saved != true) return;
+    setState(() => _fxRates = draft);
+    await _updateAccount();
   }
 
   Widget _buildActionTile({

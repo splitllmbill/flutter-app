@@ -95,7 +95,12 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(_event?['title'] ?? _event?['name'] ?? 'Event'),
+        // The backend field is `eventName`; the other two never existed, so
+        // every group's header read "Event".
+        title: Text(_event?['eventName'] ??
+            _event?['title'] ??
+            _event?['name'] ??
+            'Event'),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () => context.go('/events'),
@@ -217,8 +222,29 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen>
 
     return ListView.builder(
       padding: const EdgeInsets.all(16),
-      itemCount: balances.length,
+      // One extra row for the simplify notice, which explains why someone may
+      // be asked to pay a person they never shared a bill with.
+      itemCount: balances.length + (_dues!['simplifyDebts'] == true ? 1 : 0),
       itemBuilder: (context, index) {
+        if (_dues!['simplifyDebts'] == true) {
+          if (index == 0) {
+            return Card(
+              margin: const EdgeInsets.only(bottom: 12),
+              color: AppTheme.primaryColor.withValues(alpha: 0.08),
+              child: const ListTile(
+                leading: Icon(Icons.call_merge, color: AppTheme.primaryColor),
+                title: Text('Debts are simplified'),
+                subtitle: Text(
+                  'Balances are routed for the fewest transfers, so you may '
+                  'owe someone you didn\'t share a bill with. Your total is '
+                  'unchanged.',
+                  style: TextStyle(fontSize: 12),
+                ),
+              ),
+            );
+          }
+          index -= 1;
+        }
         final item = balances[index];
         final amount = (item['amount'] ?? 0).toDouble();
         final isPositive = amount >= 0;

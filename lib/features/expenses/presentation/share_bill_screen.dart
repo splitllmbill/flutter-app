@@ -7,6 +7,7 @@ import '../../../core/services/receipt_scanner.dart';
 import '../../../core/utils/app_theme.dart';
 import '../../../core/utils/helpers.dart';
 import '../../../core/utils/error_messages.dart';
+import '../../../core/widgets/fx_rates_editor.dart';
 
 class ShareBillScreen extends ConsumerStatefulWidget {
   /// Split context: 'event' (group expense) or 'friend'. Null = ad-hoc split
@@ -33,6 +34,10 @@ class _ShareBillScreenState extends ConsumerState<ShareBillScreen> {
   String _splitType = 'equal';
   String _selectedCategory = 'General';
   String _currency = Currencies.defaultCode;
+  /// Currency this split is stored in — the group's, or the user's default.
+  String _baseCurrency = Currencies.defaultCode;
+  final _fxRateController = TextEditingController();
+  bool _hasKnownRate = true;
   String? _date;
   Map<String, dynamic>? _me;
   final List<Map<String, dynamic>> _users = [];
@@ -51,6 +56,7 @@ class _ShareBillScreenState extends ConsumerState<ShareBillScreen> {
     await _loadAccount();
     if (widget.contextType != null && widget.contextId != null) {
       await _loadContextUsers();
+      await _loadEventCurrency();
     }
   }
 
@@ -61,7 +67,8 @@ class _ShareBillScreenState extends ConsumerState<ShareBillScreen> {
       if (mounted) {
         setState(() {
           _me = Map<String, dynamic>.from(response.data);
-          _currency = _me?['defaultCurrency'] ?? Currencies.defaultCode;
+          _baseCurrency = _me?['defaultCurrency'] ?? Currencies.defaultCode;
+          _currency = _baseCurrency;
           // The payer splits the bill with the members, so they're part of it
           if (!_users.any((u) => _idOf(u) == _me?['id'])) {
             _users.insert(0, _me!);
@@ -69,6 +76,41 @@ class _ShareBillScreenState extends ConsumerState<ShareBillScreen> {
         });
       }
     } catch (_) {}
+  }
+
+  /// A group expense is stored in the group's currency, not the user's.
+  Future<void> _loadEventCurrency() async {
+    if (widget.contextType != 'event') return;
+    try {
+      final res =
+          await ref.read(apiClientProvider).get('/db/event/${widget.contextId}');
+      if (!mounted) return;
+      setState(() {
+        _baseCurrency = res.data['currency'] ?? _baseCurrency;
+        _currency = _baseCurrency;
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _refreshFxRate() async {
+    if (_currency == _baseCurrency) {
+      setState(() {
+        _hasKnownRate = true;
+        _fxRateController.clear();
+      });
+      return;
+    }
+    final lookup = await fetchFxRate(
+      ref.read(apiClientProvider),
+      from: _currency,
+      to: _baseCurrency,
+      eventId: widget.contextType == 'event' ? widget.contextId : null,
+    );
+    if (!mounted) return;
+    setState(() {
+      _hasKnownRate = lookup.known;
+      if (lookup.known) _fxRateController.text = '${lookup.rate}';
+    });
   }
 
   /// Preload the members of the event/friend context so the split starts with
@@ -136,6 +178,7 @@ class _ShareBillScreenState extends ConsumerState<ShareBillScreen> {
   void dispose() {
     _titleController.dispose();
     _amountController.dispose();
+    _fxRateController.dispose();
     super.dispose();
   }
 
@@ -213,6 +256,9 @@ class _ShareBillScreenState extends ConsumerState<ShareBillScreen> {
         'amount': totalAmount,
         'category': _selectedCategory,
         'currency': _currency,
+        if (_currency != _baseCurrency &&
+            double.tryParse(_fxRateController.text.trim()) != null)
+          'fxRate': double.parse(_fxRateController.text.trim()),
         'shares': shares,
         if (myId != null)
           'payShares': [
@@ -394,12 +440,26 @@ class _ShareBillScreenState extends ConsumerState<ShareBillScreen> {
                                     child: Text('${c.symbol} ${c.code}'),
                                   ))
                               .toList(),
-                          onChanged: (v) => setState(
-                              () => _currency = v ?? Currencies.defaultCode),
+                          onChanged: (v) {
+                            setState(() =>
+                                _currency = v ?? Currencies.defaultCode);
+                            _refreshFxRate();
+                          },
                         ),
                       ),
                     ],
                   ),
+                  if (_currency != _baseCurrency) ...[
+                    const SizedBox(height: 16),
+                    FxRateField(
+                      controller: _fxRateController,
+                      currency: _currency,
+                      baseCurrency: _baseCurrency,
+                      hasKnownRate: _hasKnownRate,
+                      amount: double.tryParse(_amountController.text.trim()),
+                      onChanged: () => setState(() {}),
+                    ),
+                  ],
                   const SizedBox(height: 16),
                   DropdownButtonFormField<String>(
                     value: _selectedCategory,
