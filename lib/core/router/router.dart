@@ -10,6 +10,7 @@ import '../../features/events/presentation/events_screen.dart';
 import '../../features/events/presentation/event_detail_screen.dart';
 import '../../features/events/presentation/create_event_screen.dart';
 import '../../features/events/presentation/import_splitwise_screen.dart';
+import '../../features/events/presentation/join_group_screen.dart';
 import '../../features/expenses/presentation/create_expense_screen.dart';
 import '../../features/expenses/presentation/expense_detail_screen.dart';
 import '../../features/expenses/presentation/share_bill_screen.dart';
@@ -43,9 +44,13 @@ final routerProvider = Provider<GoRouter>((ref) {
       final isPayment = state.matchedLocation.startsWith('/payments');
       final isLegal = state.matchedLocation == '/privacy' ||
           state.matchedLocation == '/terms';
+      // Invite links have to survive being opened by someone with no account:
+      // bouncing them to the landing page would drop the code they arrived with.
+      final isInvite = state.matchedLocation.startsWith('/join/') ||
+          state.matchedLocation.startsWith('/i/');
 
-      // Allow payment and legal pages without auth
-      if (isPayment || isLegal) return null;
+      // Allow payment, legal and invite pages without auth
+      if (isPayment || isLegal || isInvite) return null;
 
       if (!isAuthenticated && !isLoggingIn && !isLanding) {
         return '/';
@@ -70,10 +75,30 @@ final routerProvider = Provider<GoRouter>((ref) {
         redirect: (context, state) => '/',
       ),
 
-      // Login route (no shell)
+      // Login route (no shell). `invite` pre-fills the invite code and `mode`
+      // opens straight on the sign-up form, so an invite link needs no typing.
       GoRoute(
         path: '/login',
-        builder: (context, state) => const LoginScreen(),
+        builder: (context, state) => LoginScreen(
+          initialInviteCode: state.uri.queryParameters['invite'] ?? '',
+          startOnSignUp: state.uri.queryParameters['mode'] == 'signup',
+        ),
+      ),
+
+      // Personal invite link: opens sign-up with the code filled in.
+      GoRoute(
+        path: '/i/:code',
+        redirect: (context, state) =>
+            '/login?invite=${state.pathParameters['code']}&mode=signup',
+      ),
+
+      // Group invite link (public: the visitor may not have an account yet).
+      GoRoute(
+        path: '/join/:code',
+        builder: (context, state) => JoinGroupScreen(
+          joinCode: state.pathParameters['code'] ?? '',
+          inviteCode: state.uri.queryParameters['invite'] ?? '',
+        ),
       ),
 
       // Public payment route (no shell)

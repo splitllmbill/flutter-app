@@ -30,6 +30,11 @@ final isAuthenticatedProvider = Provider<bool>((ref) {
 /// call could not run yet (email-confirmation signups return no session).
 const pendingInviteCodeKey = 'pendingInviteCode';
 
+/// Key under which a group invite link parks its join code while the visitor
+/// signs in or signs up. The login screen sends them back to `/join/<code>`
+/// afterwards, so following a group link ends in the group either way.
+const pendingJoinCodeKey = 'pendingJoinCode';
+
 /// Makes sure the signed-in user also exists in the backend before any
 /// authenticated screen calls the API.
 ///

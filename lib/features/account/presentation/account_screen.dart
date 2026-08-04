@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/constants/constants.dart';
 import '../../../core/constants/currencies.dart';
 import '../../../core/providers.dart';
 import '../../../core/utils/app_theme.dart';
@@ -169,6 +170,10 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
   void _showQRCode() {
     final friendCode =
         _account?['friendCode'] ?? _account?['friend_code'] ?? '';
+    // The QR encodes the invite *link*, not the bare code: scanning it then
+    // opens signup with the code already filled in, instead of leaving the
+    // scanner holding eight characters and no idea what to do with them.
+    final inviteLink = AppConstants.inviteLink(friendCode);
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -181,7 +186,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                 width: 200,
                 height: 200,
                 child: QrImageView(
-                  data: friendCode,
+                  data: inviteLink,
                   size: 200,
                   backgroundColor: Colors.white,
                 ),
@@ -215,6 +220,23 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                   ),
                 ],
               ),
+            ),
+            const SizedBox(height: 12),
+            SelectableText(
+              inviteLink,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 12),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: inviteLink));
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Invite link copied!')),
+                );
+              },
+              icon: const Icon(Icons.link, size: 18),
+              label: const Text('Copy invite link'),
             ),
           ],
         ),

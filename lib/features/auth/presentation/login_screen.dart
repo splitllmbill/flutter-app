@@ -8,7 +8,17 @@ import '../../../core/providers.dart';
 import '../../../core/utils/app_theme.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
-  const LoginScreen({super.key});
+  /// Invite code carried in from an invite link, pre-filled into the form.
+  final String initialInviteCode;
+
+  /// Whether to open on the sign-up form rather than sign-in.
+  final bool startOnSignUp;
+
+  const LoginScreen({
+    super.key,
+    this.initialInviteCode = '',
+    this.startOnSignUp = false,
+  });
 
   @override
   ConsumerState<LoginScreen> createState() => _LoginScreenState();
@@ -39,6 +49,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   @override
   void initState() {
     super.initState();
+    _inviteCodeController.text = widget.initialInviteCode;
+    _isLogin = !widget.startOnSignUp;
     _animController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 800),
@@ -56,6 +68,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     _inviteCodeController.dispose();
     _animController.dispose();
     super.dispose();
+  }
+
+  /// Where to land once authenticated. Someone who arrived from a group invite
+  /// link goes back to it rather than to the dashboard — otherwise they sign up
+  /// and the invitation quietly evaporates.
+  Future<void> _goAfterAuth() async {
+    final prefs = await SharedPreferences.getInstance();
+    final pendingJoin = prefs.getString(pendingJoinCodeKey) ?? '';
+    if (!mounted) return;
+    context.go(pendingJoin.isEmpty ? '/home' : '/join/$pendingJoin');
   }
 
   Future<void> _handleSubmit() async {
@@ -112,7 +134,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         }
 
         if (mounted) {
-          context.go('/home');
+          await _goAfterAuth();
         }
       } else {
         if (_passwordController.text != _confirmPasswordController.text) {
@@ -164,7 +186,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         }
 
         if (mounted) {
-          context.go('/home');
+          await _goAfterAuth();
         }
       }
     } on Exception catch (e) {
@@ -191,7 +213,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       if (success) {
         // Registration itself is handled by backendRegistrationProvider, which
         // also covers the redirect flow where this callback never runs.
-        if (mounted) context.go('/home');
+        if (mounted) await _goAfterAuth();
       }
     } on Exception catch (e) {
       setState(() {

@@ -13,8 +13,13 @@ import '../../../core/utils/app_theme.dart';
 /// Import a Splitwise group export (CSV) as a new SplitLLM event.
 ///
 /// Flow: pick file -> preview (members/rows parsed by the backend) ->
-/// map each CSV member to yourself, a friend, or an invite-by-email ->
-/// import.
+/// map each CSV member to yourself, a friend, an invite-by-email, or just a
+/// name -> import.
+///
+/// Only *you* have to be identified. Everyone else can stay a name-only
+/// placeholder, so an export can be imported without first chasing down four
+/// people's email addresses; they claim their own slot later through the
+/// group's invite link.
 class ImportSplitwiseScreen extends ConsumerStatefulWidget {
   const ImportSplitwiseScreen({super.key});
 
@@ -24,7 +29,9 @@ class ImportSplitwiseScreen extends ConsumerStatefulWidget {
 }
 
 class _MemberMapping {
-  String mode = 'email'; // 'me' | 'friend' | 'email'
+  // 'me' | 'friend' | 'email' | 'name'. Name-only is the default: it is the
+  // one option that needs nothing from the importer.
+  String mode = 'name';
   String? friendId;
   final TextEditingController emailController = TextEditingController();
 
@@ -155,7 +162,7 @@ class _ImportSplitwiseScreenState extends ConsumerState<ImportSplitwiseScreen> {
       }
       if (m.mode == 'email' &&
           !m.emailController.text.trim().contains('@')) {
-        return 'Enter an email for "${entry.key}"';
+        return 'Enter an email for "${entry.key}", or add them by name';
       }
     }
     if (meCount != 1) return 'Map exactly one member to yourself';
@@ -181,11 +188,14 @@ class _ImportSplitwiseScreenState extends ConsumerState<ImportSplitwiseScreen> {
           mapping[member] = {'userId': _account!['id'].toString()};
         } else if (m.mode == 'friend') {
           mapping[member] = {'userId': m.friendId!};
-        } else {
+        } else if (m.mode == 'email') {
           mapping[member] = {
             'email': m.emailController.text.trim(),
             'name': member,
           };
+        } else {
+          // Name only — nobody is emailed and no account waits for them.
+          mapping[member] = {'name': member};
         }
       });
 
@@ -349,8 +359,9 @@ class _ImportSplitwiseScreenState extends ConsumerState<ImportSplitwiseScreen> {
             style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
         const SizedBox(height: 4),
         const Text(
-          'Match each Splitwise member to yourself, a friend, or invite them '
-          'by email — their balances come along automatically.',
+          'Only you have to be matched. Leave the rest as names — their '
+          'balances import either way, and they can claim their own name '
+          'later from the group invite link.',
           style: TextStyle(color: AppTheme.textSecondary, fontSize: 13),
         ),
         const SizedBox(height: 12),
@@ -403,17 +414,12 @@ class _ImportSplitwiseScreenState extends ConsumerState<ImportSplitwiseScreen> {
             const SizedBox(height: 10),
             SegmentedButton<String>(
               segments: const [
-                ButtonSegment(
-                    value: 'me', label: Text('Me'), icon: Icon(Icons.person)),
-                ButtonSegment(
-                    value: 'friend',
-                    label: Text('Friend'),
-                    icon: Icon(Icons.group)),
-                ButtonSegment(
-                    value: 'email',
-                    label: Text('Invite'),
-                    icon: Icon(Icons.mail_outline)),
+                ButtonSegment(value: 'name', label: Text('Name')),
+                ButtonSegment(value: 'me', label: Text('Me')),
+                ButtonSegment(value: 'friend', label: Text('Friend')),
+                ButtonSegment(value: 'email', label: Text('Invite')),
               ],
+              showSelectedIcon: false,
               selected: {mapping.mode},
               onSelectionChanged: (val) =>
                   setState(() => mapping.mode = val.first),
@@ -431,10 +437,24 @@ class _ImportSplitwiseScreenState extends ConsumerState<ImportSplitwiseScreen> {
                     .map<DropdownMenuItem<String>>(
                         (f) => DropdownMenuItem(
                               value: f['id']?.toString(),
-                              child: Text(f['name'] ?? f['email'] ?? '?'),
+                              // Email included: friends can share a first name,
+                              // and the wrong pick silently imports someone
+                              // else's balances.
+                              child: Text(
+                                [f['name'], f['email']]
+                                    .where((v) =>
+                                        v != null && v.toString().isNotEmpty)
+                                    .join(' · '),
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ))
                     .toList(),
                 onChanged: (v) => setState(() => mapping.friendId = v),
+              ),
+            if (mapping.mode == 'name')
+              const Text(
+                'Added as a name only — no email, no invite.',
+                style: TextStyle(color: AppTheme.textSecondary, fontSize: 12),
               ),
             if (mapping.mode == 'email')
               TextFormField(
