@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/providers.dart';
+import '../../../core/services/auth_service.dart';
 import '../../../core/services/registration_service.dart';
 import '../../../core/utils/app_theme.dart';
 
@@ -31,6 +33,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
   bool _showForgotPassword = false;
+  bool _rememberEmail = true;
   String? _errorMessage;
   String? _inviteMessage;
 
@@ -47,6 +50,26 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     _fadeAnim = CurvedAnimation(parent: _animController, curve: Curves.easeIn);
     _animController.forward();
     _restorePendingInvite();
+    _restoreRememberedEmail();
+  }
+
+  /// Pre-fill the email typed last time on this device/browser.
+  Future<void> _restoreRememberedEmail() async {
+    final prefs = await SharedPreferences.getInstance();
+    final email = prefs.getString(AuthService.rememberedEmailKey) ?? '';
+    if (!mounted || email.isEmpty) return;
+    setState(() => _emailController.text = email);
+  }
+
+  /// Only the address is kept — never the password, and never the session.
+  Future<void> _saveRememberedEmail() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (_rememberEmail) {
+      await prefs.setString(
+          AuthService.rememberedEmailKey, _emailController.text.trim());
+    } else {
+      await prefs.remove(AuthService.rememberedEmailKey);
+    }
   }
 
   /// A group link opened before signing in leaves its code behind; that code
@@ -64,6 +87,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
 
   /// Where to land once there is both a session and an account.
   Future<void> _goAfterSignIn() async {
+    await _saveRememberedEmail();
     final registration = ref.read(registrationServiceProvider);
     final joinCode = await registration.takePendingJoinCode();
     if (!mounted) return;
@@ -583,14 +607,39 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
               ],
             ],
 
-            // Forgot password link
-            if (_isLogin && !_showForgotPassword) ...[
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  onPressed: () => setState(() => _showForgotPassword = true),
-                  child: const Text('Forgot Password?'),
-                ),
+            // Remember-me + forgot password
+            if (!_showForgotPassword) ...[
+              Row(
+                children: [
+                  Checkbox(
+                    value: _rememberEmail,
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    onChanged: (value) =>
+                        setState(() => _rememberEmail = value ?? false),
+                  ),
+                  Flexible(
+                    child: GestureDetector(
+                      onTap: () =>
+                          setState(() => _rememberEmail = !_rememberEmail),
+                      child: Text(
+                        'Remember my email',
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.6),
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const Spacer(),
+                  if (_isLogin)
+                    TextButton(
+                      onPressed: () =>
+                          setState(() => _showForgotPassword = true),
+                      child: const Text('Forgot Password?'),
+                    ),
+                ],
               ),
             ],
 

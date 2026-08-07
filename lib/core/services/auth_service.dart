@@ -51,16 +51,41 @@ class AuthService {
   /// Whether user is logged in.
   bool get isLoggedIn => _supabase.auth.currentUser != null;
 
+  /// In-flight refresh, so a screen firing several requests at once does not
+  /// start several competing token refreshes.
+  Future<Session?>? _refreshInFlight;
+
   /// Get Supabase JWT token for API calls.
+  ///
+  /// Access tokens last an hour and the client refreshes them on a timer, but
+  /// a device that was asleep — or a browser tab restored from cache — wakes
+  /// with a token that already expired. Sending it earns a 401, and the API
+  /// client reads a 401 as "sign out", so people got logged out for no reason.
+  /// Refreshing first turns that into a non-event.
   Future<String?> getIdToken({bool forceRefresh = false}) async {
     final session = _supabase.auth.currentSession;
     if (session == null) return null;
-    
-    // In Supabase, we can use the access token directly as the JWT
-    // If it's expired, the client usually auto-refreshes it.
-    // We'll just return the session's access token.
+
+    if (forceRefresh || session.isExpired) {
+      final refreshed = await _refreshSession();
+      return (refreshed ?? session).accessToken;
+    }
     return session.accessToken;
   }
+
+  Future<Session?> _refreshSession() async {
+    _refreshInFlight ??= _supabase.auth
+        .refreshSession()
+        .then((response) => response.session)
+        // A refresh token that is genuinely dead leaves the stale token in
+        // play; the resulting 401 then signs out for real.
+        .catchError((_) => _supabase.auth.currentSession)
+        .whenComplete(() => _refreshInFlight = null);
+    return _refreshInFlight;
+  }
+
+  /// Remember the email to pre-fill next time ("remember me").
+  static const String rememberedEmailKey = 'rememberedEmail';
 
   /// Sign in with email and password.
   Future<AuthResponse> signInWithEmail({

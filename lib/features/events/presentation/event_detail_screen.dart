@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -89,11 +90,17 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen>
   }
 
   Future<void> _deleteEvent() async {
+    final count = _expenses.length;
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Delete Event'),
-        content: const Text('Are you sure you want to delete this event?'),
+        title: const Text('Delete group'),
+        content: Text(
+          count == 0
+              ? 'Delete this group? This cannot be undone.'
+              : 'Deleting this group also deletes its $count '
+                  'transaction${count == 1 ? '' : 's'}. This cannot be undone.',
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           TextButton(
@@ -104,17 +111,30 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen>
         ],
       ),
     );
+    if (confirm != true) return;
 
-    if (confirm == true) {
-      try {
-        await ref.read(apiClientProvider).delete('/db/event/${widget.eventId}');
-        if (mounted) context.go('/events');
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Failed to delete event')),
-          );
-        }
+    try {
+      await ref.read(apiClientProvider).delete('/db/event/${widget.eventId}');
+      if (mounted) context.go('/events');
+    } on DioException catch (e) {
+      // The backend refuses to delete a group with unsettled balances and says
+      // exactly who still owes whom — worth showing rather than swallowing.
+      final detail = e.response?.data is Map
+          ? '${e.response?.data['detail']}'
+          : 'Failed to delete group';
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(detail),
+          backgroundColor: AppTheme.errorColor,
+          duration: const Duration(seconds: 6),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Failed to delete group')),
+        );
       }
     }
   }
@@ -484,8 +504,22 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen>
                   ? '≈ ${AppUtils.formatCurrency(convertedAmount, currency: groupCurrency)}'
                   : 'paid ${AppUtils.formatCurrency(originalAmount, currency: originalCurrency)}';
 
+          // Settling up is not spending: it gets its own look so it never
+          // reads as another cost on the trip.
+          final isSettlement = (expense['type'] ?? '').toString() == 'settle';
+          final accent =
+              isSettlement ? AppTheme.successColor : AppTheme.primaryColor;
+
           return Card(
             margin: const EdgeInsets.only(bottom: 8),
+            elevation: isSettlement ? 0 : null,
+            color: isSettlement ? Colors.transparent : null,
+            shape: isSettlement
+                ? RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: BorderSide(color: accent.withValues(alpha: 0.35)),
+                  )
+                : null,
             child: ListTile(
               onTap: () async {
                 final result = await context.push('/expense/${expense['expenseId']}');
@@ -494,34 +528,55 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen>
                 }
               },
               leading: CircleAvatar(
-                backgroundColor: AppTheme.primaryColor.withValues(alpha: 0.15),
+                backgroundColor: accent.withValues(alpha: 0.15),
                 child: Icon(
-                  _getCategoryIcon(expense['category']?.toString()),
-                  color: AppTheme.primaryColor,
+                  isSettlement
+                      ? Icons.swap_horiz_rounded
+                      : _getCategoryIcon(expense['category']?.toString()),
+                  color: accent,
                   size: 20,
                 ),
               ),
-              title: Text(expense['expenseName'] ?? '',
-                  style: const TextStyle(fontWeight: FontWeight.w600)),
+              title: Text(
+                isSettlement
+                    ? _settlementTitle(expense)
+                    : (expense['expenseName'] ?? ''),
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontStyle: isSettlement ? FontStyle.italic : null,
+                ),
+              ),
               subtitle: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    AppDateUtils.formatDateString(
-                        expense['expenseDate']?.toString() ?? ''),
+                    [
+                      if (isSettlement)
+                        'Settlement'
+                      else if ((expense['paidByName'] ?? '').toString().isNotEmpty)
+                        '${expense['paidByName']} paid',
+                      AppDateUtils.formatDateString(
+                          expense['expenseDate']?.toString() ?? ''),
+                    ].join(' • '),
                     style: const TextStyle(
                         color: AppTheme.textSecondary, fontSize: 12),
                   ),
-                  _buildExpenseShare(expense),
+                  if (!isSettlement) _buildExpenseShare(expense),
                 ],
               ),
               trailing: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Text(primary,
-                      style: const TextStyle(
-                          fontWeight: FontWeight.bold, fontSize: 15)),
+                  Text(
+                    primary,
+                    style: TextStyle(
+                      fontWeight:
+                          isSettlement ? FontWeight.w500 : FontWeight.bold,
+                      fontSize: 15,
+                      color: isSettlement ? AppTheme.textSecondary : null,
+                    ),
+                  ),
                   if (secondary != null)
                     Text(secondary,
                         style: const TextStyle(
@@ -533,6 +588,16 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen>
         },
       ),
     );
+  }
+
+  /// "Ann paid You" — who handed money to whom, which is all a settlement is.
+  String _settlementTitle(Map<String, dynamic> expense) {
+    final from = (expense['paidByName'] ?? '').toString();
+    final to = (expense['paidToName'] ?? '').toString();
+    if (from.isEmpty || to.isEmpty) {
+      return expense['expenseName']?.toString() ?? 'Settlement';
+    }
+    return '$from paid $to';
   }
 
   /// "you lent ₹250" / "you owe $20" for a single expense.
