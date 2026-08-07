@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/constants/categories.dart';
 import '../../../core/constants/currencies.dart';
 import '../../../core/providers.dart';
+import '../../../core/services/category_suggester.dart';
 import '../../../core/services/receipt_scanner.dart';
 
 import '../../../core/utils/app_theme.dart';
@@ -30,7 +32,10 @@ class _CreateExpenseScreenState extends ConsumerState<CreateExpenseScreen> {
   final _amountController = TextEditingController();
   final _descriptionController = TextEditingController();
 
-  String _selectedCategory = 'General';
+  String _selectedCategory = Categories.defaultCode;
+  // Suggestions never overwrite a deliberate choice.
+  bool _categoryPickedByUser = false;
+  CategorySuggestion? _suggestion;
   String? _selectedPaidBy;
   String _currency = Currencies.defaultCode;
   String? _date;
@@ -38,17 +43,6 @@ class _CreateExpenseScreenState extends ConsumerState<CreateExpenseScreen> {
   bool _isLoading = false;
   bool _isEditing = false;
   bool _isScanning = false;
-
-  final _categories = [
-    'General',
-    'Food',
-    'Transport',
-    'Accommodation',
-    'Shopping',
-    'Entertainment',
-    'Utilities',
-    'Other',
-  ];
 
   @override
   void initState() {
@@ -103,7 +97,8 @@ class _CreateExpenseScreenState extends ConsumerState<CreateExpenseScreen> {
         _titleController.text = data['expenseName'] ?? data['title'] ?? '';
         _amountController.text = (data['amount'] ?? '').toString();
         _descriptionController.text = data['description'] ?? '';
-        _selectedCategory = data['category'] ?? 'General';
+        _selectedCategory = Categories.normalize(data['category']);
+        _categoryPickedByUser = true;  // an existing expense already has one
         _selectedPaidBy = data['paidBy'] ?? data['paid_by'];
         _currency = data['currency'] ?? Currencies.defaultCode;
         _isLoading = false;
@@ -146,7 +141,8 @@ class _CreateExpenseScreenState extends ConsumerState<CreateExpenseScreen> {
           _currency = receipt.currency!;
         }
         if (receipt.category != null) {
-          _selectedCategory = _mapScannedCategory(receipt.category!);
+          _selectedCategory = Categories.normalize(receipt.category);
+          _categoryPickedByUser = true;
         }
         if (receipt.date != null) _date = receipt.date;
         if (receipt.items.isNotEmpty) {
@@ -171,20 +167,16 @@ class _CreateExpenseScreenState extends ConsumerState<CreateExpenseScreen> {
     }
   }
 
-  String _mapScannedCategory(String scanned) {
-    const mapping = {
-      'Dining out': 'Food',
-      'Groceries': 'Food',
-      'Taxi': 'Transport',
-      'Travel': 'Transport',
-      'Shopping': 'Shopping',
-      'Entertainment': 'Entertainment',
-      'Utilities': 'Utilities',
-      'Health': 'Other',
-      'General': 'General',
-    };
-    if (_categories.contains(scanned)) return scanned;
-    return mapping[scanned] ?? 'General';
+  /// Guess a category from the title, unless one has been chosen already.
+  void _onTitleChanged(String title) {
+    if (_categoryPickedByUser) return;
+    ref.read(categorySuggesterProvider).onTitleChanged(title, (suggestion) {
+      if (!mounted || _categoryPickedByUser) return;
+      setState(() {
+        _selectedCategory = Categories.normalize(suggestion.category);
+        _suggestion = suggestion;
+      });
+    });
   }
 
   Future<void> _submit() async {
@@ -276,6 +268,7 @@ class _CreateExpenseScreenState extends ConsumerState<CreateExpenseScreen> {
                         ],
                         TextFormField(
                           controller: _titleController,
+                          onChanged: _onTitleChanged,
                           decoration: const InputDecoration(
                             labelText: 'Expense Title',
                             prefixIcon: Icon(Icons.receipt),
@@ -339,20 +332,38 @@ class _CreateExpenseScreenState extends ConsumerState<CreateExpenseScreen> {
                         ),
                         const SizedBox(height: 16),
 
-                        // Category dropdown
+                        // Category dropdown — auto-filled from the title, and
+                        // overridable at any time.
                         DropdownButtonFormField<String>(
                           value: _selectedCategory,
-                          decoration: const InputDecoration(
+                          decoration: InputDecoration(
                             labelText: 'Category',
-                            prefixIcon: Icon(Icons.category),
+                            prefixIcon:
+                                Icon(Categories.iconFor(_selectedCategory)),
+                            helperText: _suggestion?.explanation,
+                            helperStyle: const TextStyle(
+                                color: AppTheme.successColor, fontSize: 12),
                           ),
                           dropdownColor: AppTheme.cardColor,
-                          items: _categories
-                              .map((c) =>
-                                  DropdownMenuItem(value: c, child: Text(c)))
+                          items: Categories.all
+                              .map((c) => DropdownMenuItem(
+                                    value: c,
+                                    child: Row(
+                                      children: [
+                                        Icon(Categories.iconFor(c), size: 18),
+                                        const SizedBox(width: 8),
+                                        Text(c),
+                                      ],
+                                    ),
+                                  ))
                               .toList(),
-                          onChanged: (v) => setState(
-                              () => _selectedCategory = v ?? 'General'),
+                          onChanged: (v) => setState(() {
+                            _selectedCategory = v ?? Categories.defaultCode;
+                            // A deliberate pick stops the guessing, and is what
+                            // the backend learns from on save.
+                            _categoryPickedByUser = true;
+                            _suggestion = null;
+                          }),
                         ),
                         const SizedBox(height: 16),
 

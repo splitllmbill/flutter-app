@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/constants/categories.dart';
 import '../../../core/models/money.dart';
 import '../../../core/providers.dart';
 import '../../../core/utils/app_theme.dart';
@@ -532,7 +533,7 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen>
                 child: Icon(
                   isSettlement
                       ? Icons.swap_horiz_rounded
-                      : _getCategoryIcon(expense['category']?.toString()),
+                      : Categories.iconFor(expense['category']?.toString()),
                   color: accent,
                   size: 20,
                 ),
@@ -903,22 +904,5 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen>
         Text(value, style: const TextStyle(fontWeight: FontWeight.w600)),
       ],
     );
-  }
-
-  IconData _getCategoryIcon(String? category) {
-    switch (category?.toLowerCase()) {
-      case 'food':
-        return Icons.restaurant;
-      case 'transport':
-        return Icons.directions_car;
-      case 'accommodation':
-        return Icons.hotel;
-      case 'shopping':
-        return Icons.shopping_bag;
-      case 'entertainment':
-        return Icons.movie;
-      default:
-        return Icons.receipt;
-    }
   }
 }

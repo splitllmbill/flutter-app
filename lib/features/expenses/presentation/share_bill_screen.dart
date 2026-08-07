@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/constants/categories.dart';
 import '../../../core/constants/currencies.dart';
 import '../../../core/providers.dart';
+import '../../../core/services/category_suggester.dart';
 import '../../../core/services/receipt_scanner.dart';
 import '../../../core/utils/app_theme.dart';
 import '../../../core/utils/helpers.dart';
@@ -30,7 +32,10 @@ class _ShareBillScreenState extends ConsumerState<ShareBillScreen> {
   final _titleController = TextEditingController();
   final _amountController = TextEditingController();
   String _splitType = 'equal';
-  String _selectedCategory = 'General';
+  String _selectedCategory = Categories.defaultCode;
+  // Suggestions never overwrite a deliberate choice.
+  bool _categoryPickedByUser = false;
+  CategorySuggestion? _suggestion;
   String _currency = Currencies.defaultCode;
   String? _date;
   Map<String, dynamic>? _me;
@@ -107,6 +112,10 @@ class _ShareBillScreenState extends ConsumerState<ShareBillScreen> {
             Currencies.all.any((c) => c.code == receipt.currency)) {
           _currency = receipt.currency!;
         }
+        if (receipt.category != null) {
+          _selectedCategory = Categories.normalize(receipt.category);
+          _categoryPickedByUser = true;
+        }
         if (receipt.date != null) _date = receipt.date;
       });
     } catch (e) {
@@ -120,16 +129,17 @@ class _ShareBillScreenState extends ConsumerState<ShareBillScreen> {
     }
   }
 
-  final _categories = [
-    'General',
-    'Food',
-    'Transport',
-    'Accommodation',
-    'Shopping',
-    'Entertainment',
-    'Utilities',
-    'Other',
-  ];
+  /// Guess a category from the title, unless one has been chosen already.
+  void _onTitleChanged(String title) {
+    if (_categoryPickedByUser) return;
+    ref.read(categorySuggesterProvider).onTitleChanged(title, (suggestion) {
+      if (!mounted || _categoryPickedByUser) return;
+      setState(() {
+        _selectedCategory = Categories.normalize(suggestion.category);
+        _suggestion = suggestion;
+      });
+    });
+  }
 
   @override
   void dispose() {
@@ -347,6 +357,7 @@ class _ShareBillScreenState extends ConsumerState<ShareBillScreen> {
                   const SizedBox(height: 20),
                   TextFormField(
                     controller: _titleController,
+                    onChanged: _onTitleChanged,
                     decoration: const InputDecoration(
                       labelText: 'Bill Title',
                       prefixIcon: Icon(Icons.receipt),
@@ -402,16 +413,33 @@ class _ShareBillScreenState extends ConsumerState<ShareBillScreen> {
                   const SizedBox(height: 16),
                   DropdownButtonFormField<String>(
                     value: _selectedCategory,
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       labelText: 'Category',
-                      prefixIcon: Icon(Icons.category),
+                      prefixIcon: Icon(Categories.iconFor(_selectedCategory)),
+                      helperText: _suggestion?.explanation,
+                      helperStyle: const TextStyle(
+                          color: AppTheme.successColor, fontSize: 12),
                     ),
                     dropdownColor: AppTheme.cardColor,
-                    items: _categories
-                        .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                    items: Categories.all
+                        .map((c) => DropdownMenuItem(
+                              value: c,
+                              child: Row(
+                                children: [
+                                  Icon(Categories.iconFor(c), size: 18),
+                                  const SizedBox(width: 8),
+                                  Text(c),
+                                ],
+                              ),
+                            ))
                         .toList(),
-                    onChanged: (v) =>
-                        setState(() => _selectedCategory = v ?? 'General'),
+                    onChanged: (v) => setState(() {
+                      _selectedCategory = v ?? Categories.defaultCode;
+                      // A deliberate pick stops the guessing, and is what the
+                      // backend learns from on save.
+                      _categoryPickedByUser = true;
+                      _suggestion = null;
+                    }),
                   ),
                   const SizedBox(height: 24),
 
