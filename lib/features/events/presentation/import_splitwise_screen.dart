@@ -10,13 +10,19 @@ import '../../../core/constants/currencies.dart';
 import '../../../core/providers.dart';
 import '../../../core/utils/app_theme.dart';
 
-/// Import a Splitwise group export (CSV) as a new SplitLLM event.
+/// Import a Splitwise group export (CSV) into SplitLLM.
 ///
 /// Flow: pick file -> preview (members/rows parsed by the backend) ->
 /// map each CSV member to yourself, a friend, or an invite-by-email ->
 /// import.
+///
+/// With [eventId] set the import tops up a group that already exists, and only
+/// the rows that are not in it yet are added — re-exporting after a trip picks
+/// up where the last import left off instead of duplicating everything.
 class ImportSplitwiseScreen extends ConsumerStatefulWidget {
-  const ImportSplitwiseScreen({super.key});
+  final String? eventId;
+
+  const ImportSplitwiseScreen({super.key, this.eventId});
 
   @override
   ConsumerState<ImportSplitwiseScreen> createState() =>
@@ -36,6 +42,7 @@ class _ImportSplitwiseScreenState extends ConsumerState<ImportSplitwiseScreen> {
   Map<String, dynamic>? _preview;
   Map<String, dynamic>? _account;
   List<dynamic> _friends = [];
+  List<dynamic> _eventMembers = [];
   final Map<String, _MemberMapping> _mappings = {};
   final _eventNameController = TextEditingController();
   String _currency = Currencies.defaultCode;
@@ -57,12 +64,15 @@ class _ImportSplitwiseScreenState extends ConsumerState<ImportSplitwiseScreen> {
     super.dispose();
   }
 
+  bool get _isTopUp => (widget.eventId ?? '').isNotEmpty;
+
   Future<void> _loadContext() async {
     try {
       final api = ref.read(apiClientProvider);
       final results = await Future.wait([
         api.get('/db/user/account'),
         api.get('/db/user/friends'),
+        if (_isTopUp) api.get('/db/event/${widget.eventId}'),
       ]);
       if (!mounted) return;
       setState(() {
@@ -71,9 +81,20 @@ class _ImportSplitwiseScreenState extends ConsumerState<ImportSplitwiseScreen> {
         _friends = friendsData is Map
             ? (friendsData['friendsList'] ?? [])
             : (friendsData is List ? friendsData : []);
+        if (_isTopUp) {
+          final event = Map<String, dynamic>.from(results[2].data);
+          _eventNameController.text = event['eventName'] ?? '';
+          _currency = event['currency'] ?? _currency;
+          _eventMembers = event['users'] as List? ?? [];
+        }
       });
     } catch (_) {}
   }
+
+  /// Members already in the group are the best mapping candidates: matching a
+  /// CSV name to one of them keeps the top-up on the same people.
+  List<dynamic> get _mappingCandidates =>
+      _isTopUp && _eventMembers.isNotEmpty ? _eventMembers : _friends;
 
   Future<void> _pickAndPreview() async {
     final result = await FilePicker.pickFiles(
@@ -96,18 +117,22 @@ class _ImportSplitwiseScreenState extends ConsumerState<ImportSplitwiseScreen> {
         jsonBody: false,
         data: FormData.fromMap({
           'file': MultipartFile.fromBytes(file.bytes!, filename: file.name),
+          if (_isTopUp) 'eventId': widget.eventId!,
         }),
       );
       final preview = Map<String, dynamic>.from(response.data);
       setState(() {
         _file = file;
         _preview = preview;
-        _eventNameController.text = preview['suggestedEventName'] ?? '';
-        final currencies = List<String>.from(preview['currencies'] ?? []);
-        if (currencies.isNotEmpty &&
-            Currencies.all.any((c) => c.code == currencies.first)) {
-          _currency = currencies.first;
+        if (!_isTopUp) {
+          _eventNameController.text = preview['suggestedEventName'] ?? '';
+          final currencies = List<String>.from(preview['currencies'] ?? []);
+          if (currencies.isNotEmpty &&
+              Currencies.all.any((c) => c.code == currencies.first)) {
+            _currency = currencies.first;
+          }
         }
+        _eventMembers = preview['eventMembers'] as List? ?? _eventMembers;
         for (final m in _mappings.values) {
           m.dispose();
         }
@@ -121,15 +146,15 @@ class _ImportSplitwiseScreenState extends ConsumerState<ImportSplitwiseScreen> {
               (memberLower.contains(myName) || myName.contains(memberLower))) {
             mapping.mode = 'me';
           } else {
-            final friend = _friends.cast<Map?>().firstWhere(
+            final match = _mappingCandidates.cast<Map?>().firstWhere(
                   (f) =>
                       (f?['name'] ?? '').toString().toLowerCase() ==
                       memberLower,
                   orElse: () => null,
                 );
-            if (friend != null) {
+            if (match != null) {
               mapping.mode = 'friend';
-              mapping.friendId = friend['id']?.toString();
+              mapping.friendId = match['id']?.toString();
             }
           }
           _mappings[member] = mapping;
@@ -143,7 +168,7 @@ class _ImportSplitwiseScreenState extends ConsumerState<ImportSplitwiseScreen> {
   }
 
   String? _validateMappings() {
-    if (_eventNameController.text.trim().isEmpty) {
+    if (!_isTopUp && _eventNameController.text.trim().isEmpty) {
       return 'Give the imported group a name';
     }
     var meCount = 0;
@@ -196,8 +221,12 @@ class _ImportSplitwiseScreenState extends ConsumerState<ImportSplitwiseScreen> {
         data: FormData.fromMap({
           'file': MultipartFile.fromBytes(_file!.bytes!,
               filename: _file!.name),
-          'eventName': _eventNameController.text.trim(),
-          'currency': _currency,
+          if (_isTopUp)
+            'eventId': widget.eventId!
+          else ...{
+            'eventName': _eventNameController.text.trim(),
+            'currency': _currency,
+          },
           'mapping': jsonEncode(mapping),
         }),
       );
@@ -205,10 +234,14 @@ class _ImportSplitwiseScreenState extends ConsumerState<ImportSplitwiseScreen> {
       final data = Map<String, dynamic>.from(response.data);
       if (!mounted) return;
       final skipped = (data['skipped'] as List?)?.length ?? 0;
+      final duplicates = (data['duplicates'] ?? 0) as int;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-              'Imported ${data['imported']} expenses${skipped > 0 ? ' ($skipped skipped)' : ''}!'),
+          content: Text([
+            'Imported ${data['imported']} expenses',
+            if (duplicates > 0) '$duplicates already here',
+            if (skipped > 0) '$skipped skipped',
+          ].join(' • ')),
           backgroundColor: AppTheme.successColor,
         ),
       );
@@ -224,7 +257,7 @@ class _ImportSplitwiseScreenState extends ConsumerState<ImportSplitwiseScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Import from Splitwise'),
+        title: Text(_isTopUp ? 'Import into group' : 'Import from Splitwise'),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () => context.pop(),
@@ -250,18 +283,22 @@ class _ImportSplitwiseScreenState extends ConsumerState<ImportSplitwiseScreen> {
         const Icon(Icons.upload_file_rounded,
             size: 72, color: AppTheme.primaryColor),
         const SizedBox(height: 20),
-        const Text(
-          'Bring your groups over',
+        Text(
+          _isTopUp ? 'Top up this group' : 'Bring your groups over',
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 8),
-        const Text(
-          'In Splitwise, open a group and choose "Export as spreadsheet". '
-          'Upload the CSV here and the whole history — expenses, payments, '
-          'currencies and balances — becomes a SplitLLM group.',
+        Text(
+          _isTopUp
+              ? 'Export the group from Splitwise again and upload it here. '
+                  'Everything already in this group is left alone — only the '
+                  'expenses added since your last import come across.'
+              : 'In Splitwise, open a group and choose "Export as spreadsheet". '
+                  'Upload the CSV here and the whole history — expenses, '
+                  'payments, currencies and balances — becomes a SplitLLM group.',
           textAlign: TextAlign.center,
-          style: TextStyle(color: AppTheme.textSecondary),
+          style: const TextStyle(color: AppTheme.textSecondary),
         ),
         const SizedBox(height: 28),
         SizedBox(
@@ -320,30 +357,34 @@ class _ImportSplitwiseScreenState extends ConsumerState<ImportSplitwiseScreen> {
           ),
         ),
         const SizedBox(height: 20),
-        TextFormField(
-          controller: _eventNameController,
-          decoration: const InputDecoration(
-            labelText: 'Group name',
-            prefixIcon: Icon(Icons.event),
+        if (_isTopUp)
+          _buildDeltaBanner(preview)
+        else ...[
+          TextFormField(
+            controller: _eventNameController,
+            decoration: const InputDecoration(
+              labelText: 'Group name',
+              prefixIcon: Icon(Icons.event),
+            ),
           ),
-        ),
-        const SizedBox(height: 16),
-        DropdownButtonFormField<String>(
-          value: _currency,
-          decoration: const InputDecoration(
-            labelText: 'Group currency',
-            prefixIcon: Icon(Icons.currency_exchange),
+          const SizedBox(height: 16),
+          DropdownButtonFormField<String>(
+            value: _currency,
+            decoration: const InputDecoration(
+              labelText: 'Group currency',
+              prefixIcon: Icon(Icons.currency_exchange),
+            ),
+            dropdownColor: AppTheme.cardColor,
+            items: Currencies.all
+                .map((c) => DropdownMenuItem(
+                      value: c.code,
+                      child: Text('${c.symbol}  ${c.code} — ${c.name}'),
+                    ))
+                .toList(),
+            onChanged: (v) =>
+                setState(() => _currency = v ?? Currencies.defaultCode),
           ),
-          dropdownColor: AppTheme.cardColor,
-          items: Currencies.all
-              .map((c) => DropdownMenuItem(
-                    value: c.code,
-                    child: Text('${c.symbol}  ${c.code} — ${c.name}'),
-                  ))
-              .toList(),
-          onChanged: (v) =>
-              setState(() => _currency = v ?? Currencies.defaultCode),
-        ),
+        ],
         const SizedBox(height: 24),
         const Text('Who is who?',
             style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
@@ -372,7 +413,11 @@ class _ImportSplitwiseScreenState extends ConsumerState<ImportSplitwiseScreen> {
                         strokeWidth: 2, color: Colors.white),
                   )
                 : const Icon(Icons.download_done),
-            label: Text(_isBusy ? 'Importing…' : 'Import group'),
+            label: Text(_isBusy
+                ? 'Importing…'
+                : _isTopUp
+                    ? 'Add ${_preview?['newRowCount'] ?? 0} new expenses'
+                    : 'Import group'),
           ),
         ),
         const SizedBox(height: 8),
@@ -387,6 +432,40 @@ class _ImportSplitwiseScreenState extends ConsumerState<ImportSplitwiseScreen> {
           child: const Text('Choose a different file'),
         ),
       ],
+    );
+  }
+
+  /// How much of the uploaded file this group has already seen.
+  Widget _buildDeltaBanner(Map<String, dynamic> preview) {
+    final newRows = (preview['newRowCount'] ?? 0) as int;
+    final duplicates = (preview['duplicateRowCount'] ?? 0) as int;
+    final nothingNew = newRows == 0;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: (nothingNew ? AppTheme.textSecondary : AppTheme.successColor)
+            .withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            nothingNew ? Icons.check_circle_outline : Icons.playlist_add,
+            color: nothingNew ? AppTheme.textSecondary : AppTheme.successColor,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              nothingNew
+                  ? 'This group is already up to date — nothing new in this file.'
+                  : '$newRows new expense${newRows == 1 ? '' : 's'} to add'
+                      '${duplicates > 0 ? ' • $duplicates already imported' : ''}',
+              style: const TextStyle(fontSize: 13),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -427,7 +506,7 @@ class _ImportSplitwiseScreenState extends ConsumerState<ImportSplitwiseScreen> {
                   isDense: true,
                 ),
                 dropdownColor: AppTheme.cardColor,
-                items: _friends
+                items: _mappingCandidates
                     .map<DropdownMenuItem<String>>(
                         (f) => DropdownMenuItem(
                               value: f['id']?.toString(),

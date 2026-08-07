@@ -5,11 +5,13 @@ import '../providers.dart';
 import '../widgets/shell_screen.dart';
 import '../../features/landing/presentation/landing_screen.dart';
 import '../../features/auth/presentation/login_screen.dart';
+import '../../features/auth/presentation/complete_signup_screen.dart';
 import '../../features/dashboard/presentation/dashboard_screen.dart';
 import '../../features/events/presentation/events_screen.dart';
 import '../../features/events/presentation/event_detail_screen.dart';
 import '../../features/events/presentation/create_event_screen.dart';
 import '../../features/events/presentation/import_splitwise_screen.dart';
+import '../../features/events/presentation/join_event_screen.dart';
 import '../../features/expenses/presentation/create_expense_screen.dart';
 import '../../features/expenses/presentation/expense_detail_screen.dart';
 import '../../features/expenses/presentation/share_bill_screen.dart';
@@ -41,9 +43,15 @@ final routerProvider = Provider<GoRouter>((ref) {
       final isPayment = state.matchedLocation.startsWith('/payments');
       final isLegal = state.matchedLocation == '/privacy' ||
           state.matchedLocation == '/terms';
+      // Group links have to open for people who have no account yet — the
+      // screen itself asks them to sign in and remembers where they were going.
+      final isJoin = state.matchedLocation.startsWith('/join/');
+      // Signed in but no account yet: this is the only place to fix that.
+      final isCompletingSignup = state.matchedLocation == '/complete-signup';
 
-      // Allow payment and legal pages without auth
-      if (isPayment || isLegal) return null;
+      // Allow payment, legal and join pages without auth
+      if (isPayment || isLegal || isJoin) return null;
+      if (isCompletingSignup) return isAuthenticated ? null : '/landing';
 
       if (!isAuthenticated && !isLoggingIn && !isLanding) {
         return '/landing';
@@ -66,6 +74,20 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/login',
         builder: (context, state) => const LoginScreen(),
+      ),
+
+      // Group join link (no shell; works signed out)
+      GoRoute(
+        path: '/join/:code',
+        builder: (context, state) => JoinEventScreen(
+          code: state.pathParameters['code'] ?? '',
+        ),
+      ),
+
+      // Invite-code prompt for a session with no account behind it yet
+      GoRoute(
+        path: '/complete-signup',
+        builder: (context, state) => const CompleteSignupScreen(),
       ),
 
       // Public payment route (no shell)
@@ -122,6 +144,14 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/import-splitwise',
             builder: (context, state) => const ImportSplitwiseScreen(),
+          ),
+          // Same importer, pointed at a group that already exists: only the
+          // expenses that are not in it yet get added.
+          GoRoute(
+            path: '/event/:eventId/import',
+            builder: (context, state) => ImportSplitwiseScreen(
+              eventId: state.pathParameters['eventId'],
+            ),
           ),
           GoRoute(
             path: '/friends',

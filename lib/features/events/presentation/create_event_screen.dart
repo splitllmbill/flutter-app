@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -20,7 +21,8 @@ class _CreateEventScreenState extends ConsumerState<CreateEventScreen> {
   final _memberEmailController = TextEditingController();
   final List<String> _memberEmails = [];
   String _currency = Currencies.defaultCode;
-  bool _hasExpenses = false;
+  String _originalCurrency = Currencies.defaultCode;
+  int _expenseCount = 0;
   bool _isLoading = false;
   bool _isEditing = false;
 
@@ -66,7 +68,8 @@ class _CreateEventScreenState extends ConsumerState<CreateEventScreen> {
             data['eventName'] ?? data['title'] ?? data['name'] ?? '';
         _descriptionController.text = data['description'] ?? '';
         _currency = data['currency'] ?? Currencies.defaultCode;
-        _hasExpenses = (data['expenses'] as List?)?.isNotEmpty ?? false;
+        _originalCurrency = _currency;
+        _expenseCount = (data['expenses'] as List?)?.length ?? 0;
         final users = data['users'];
         if (users is List) {
           for (final u in users) {
@@ -94,17 +97,18 @@ class _CreateEventScreenState extends ConsumerState<CreateEventScreen> {
     }
   }
 
-  Future<void> _submit() async {
+  Future<void> _submit({bool? applyToExpenses}) async {
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => _isLoading = true);
     try {
       final api = ref.read(apiClientProvider);
-      final data = {
+      final data = <String, dynamic>{
         'eventName': _titleController.text.trim(),
         'description': _descriptionController.text.trim(),
         'users': _memberEmails,
         'currency': _currency,
+        if (applyToExpenses != null) 'applyToExpenses': applyToExpenses,
       };
 
       if (_isEditing) {
@@ -123,6 +127,29 @@ class _CreateEventScreenState extends ConsumerState<CreateEventScreen> {
         );
         context.pop(true);
       }
+    } on DioException catch (e) {
+      // The backend refuses to guess what a currency switch should do to the
+      // expenses already in the group, so it asks — and so do we.
+      final detail = e.response?.data is Map ? e.response!.data['detail'] : null;
+      if (e.response?.statusCode == 409 &&
+          detail is Map &&
+          detail['code'] == 'currency_change_requires_choice') {
+        if (!mounted) return;
+        setState(() => _isLoading = false);
+        final choice = await _askAboutExistingExpenses(
+          Map<String, dynamic>.from(detail),
+        );
+        if (choice != null) await _submit(applyToExpenses: choice);
+        return;
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+                'Failed to ${_isEditing ? 'update' : 'create'} event'),
+          ),
+        );
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -132,6 +159,53 @@ class _CreateEventScreenState extends ConsumerState<CreateEventScreen> {
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
+  }
+
+  /// Null means "changed my mind"; true converts history, false keeps it.
+  Future<bool?> _askAboutExistingExpenses(Map<String, dynamic> detail) {
+    final count = detail['expenseCount'] ?? _expenseCount;
+    final from = detail['fromCurrency'] ?? _originalCurrency;
+    final to = detail['toCurrency'] ?? _currency;
+
+    return showDialog<bool?>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Update existing transactions?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'This group has $count transaction${count == 1 ? '' : 's'} '
+              'recorded against $from.',
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Converting re-states them all in the new currency at the rate '
+              'for each expense\'s own date. Keeping them leaves every '
+              'transaction exactly as it was recorded — only new expenses use '
+              '$to.',
+              style: const TextStyle(
+                  color: AppTheme.textSecondary, fontSize: 13),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Keep as recorded'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text('Convert all to $to'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -180,8 +254,10 @@ class _CreateEventScreenState extends ConsumerState<CreateEventScreen> {
                           decoration: InputDecoration(
                             labelText: 'Group Currency',
                             prefixIcon: const Icon(Icons.currency_exchange),
-                            helperText: _isEditing && _hasExpenses
-                                ? 'Locked: the group already has expenses'
+                            helperText: _isEditing && _expenseCount > 0
+                                ? "You'll be asked what to do with the "
+                                    '$_expenseCount existing transaction'
+                                    '${_expenseCount == 1 ? '' : 's'}'
                                 : 'Expenses in other currencies are converted to this',
                           ),
                           items: Currencies.all
@@ -191,10 +267,8 @@ class _CreateEventScreenState extends ConsumerState<CreateEventScreen> {
                                         '${c.symbol}  ${c.code} — ${c.name}'),
                                   ))
                               .toList(),
-                          onChanged: _isEditing && _hasExpenses
-                              ? null
-                              : (v) => setState(() =>
-                                  _currency = v ?? Currencies.defaultCode),
+                          onChanged: (v) => setState(
+                              () => _currency = v ?? Currencies.defaultCode),
                         ),
                         const SizedBox(height: 24),
                         const Text(
@@ -238,7 +312,7 @@ class _CreateEventScreenState extends ConsumerState<CreateEventScreen> {
                         SizedBox(
                           height: 50,
                           child: ElevatedButton(
-                            onPressed: _isLoading ? null : _submit,
+                            onPressed: _isLoading ? null : () => _submit(),
                             child: _isLoading
                                 ? const SizedBox(
                                     width: 24,

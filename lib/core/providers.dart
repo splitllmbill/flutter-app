@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'services/auth_service.dart';
 import 'services/api_client.dart';
+import 'services/registration_service.dart';
 
 /// Auth service singleton provider.
 final authServiceProvider = Provider<AuthService>((ref) {
@@ -11,6 +12,14 @@ final authServiceProvider = Provider<AuthService>((ref) {
 final apiClientProvider = Provider<ApiClient>((ref) {
   final authService = ref.watch(authServiceProvider);
   return ApiClient(authService: authService);
+});
+
+/// Turns a Supabase session into a SplitLLM account (invite codes included).
+final registrationServiceProvider = Provider<RegistrationService>((ref) {
+  return RegistrationService(
+    api: ref.watch(apiClientProvider),
+    auth: ref.watch(authServiceProvider),
+  );
 });
 
 /// Auth state stream.

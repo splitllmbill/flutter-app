@@ -1,10 +1,9 @@
-import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/providers.dart';
+import '../../../core/services/registration_service.dart';
 import '../../../core/utils/app_theme.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
@@ -23,8 +22,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   final _confirmPasswordController = TextEditingController();
   final _inviteCodeController = TextEditingController();
 
-  // Feature flag: Google sign-in UI is built but disabled for now.
-  static const bool _enableGoogleSignIn = false;
+  // Google sign-in still goes through the invite gate: the code is checked
+  // before the OAuth redirect and replayed once the session comes back.
+  static const bool _enableGoogleSignIn = true;
 
   bool _isLogin = true;
   bool _isLoading = false;
@@ -32,6 +32,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   bool _obscureConfirmPassword = true;
   bool _showForgotPassword = false;
   String? _errorMessage;
+  String? _inviteMessage;
 
   late AnimationController _animController;
   late Animation<double> _fadeAnim;
@@ -45,6 +46,44 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     );
     _fadeAnim = CurvedAnimation(parent: _animController, curve: Curves.easeIn);
     _animController.forward();
+    _restorePendingInvite();
+  }
+
+  /// A group link opened before signing in leaves its code behind; that code
+  /// doubles as an invite, so the form arrives pre-filled and on the sign-up
+  /// side rather than making the person hunt for it again.
+  Future<void> _restorePendingInvite() async {
+    final registration = ref.read(registrationServiceProvider);
+    final pending = await registration.pendingInviteCode();
+    if (!mounted || pending.isEmpty) return;
+    setState(() {
+      _inviteCodeController.text = pending;
+      _isLogin = false;
+    });
+  }
+
+  /// Where to land once there is both a session and an account.
+  Future<void> _goAfterSignIn() async {
+    final registration = ref.read(registrationServiceProvider);
+    final joinCode = await registration.takePendingJoinCode();
+    if (!mounted) return;
+    context.go(joinCode.isEmpty ? '/home' : '/join/$joinCode');
+  }
+
+  /// Confirms the invite code before an account is created anywhere.
+  Future<bool> _acceptInviteCode(String code) async {
+    final registration = ref.read(registrationServiceProvider);
+    final check = await registration.checkInviteCode(code);
+    if (!check.valid) {
+      if (mounted) {
+        setState(() =>
+            _errorMessage = check.reason ?? 'That invite code is not valid');
+      }
+      return false;
+    }
+    await registration.rememberInviteCode(code);
+    if (mounted) setState(() => _inviteMessage = check.description);
+    return true;
   }
 
   @override
@@ -68,7 +107,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
 
     try {
       final authService = ref.read(authServiceProvider);
-      final apiClient = ref.read(apiClientProvider);
+      final registration = ref.read(registrationServiceProvider);
 
       if (_showForgotPassword) {
         await authService.sendPasswordResetEmail(_emailController.text.trim());
@@ -87,49 +126,34 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           password: _passwordController.text,
         );
 
-        // Register with backend. Replay a pending invite code (from a signup
-        // whose backend call couldn't run yet) so the account is created now.
-        final prefs = await SharedPreferences.getInstance();
-        final pendingInvite = prefs.getString('pendingInviteCode') ?? '';
-        try {
-          await apiClient.post('/db/login', data: {
-            'email': _emailController.text.trim(),
-            'password': _passwordController.text,
-            if (pendingInvite.isNotEmpty) 'inviteCode': pendingInvite,
-          });
-          await prefs.remove('pendingInviteCode');
-        } on DioException catch (e) {
-          final detail =
-              e.response?.data is Map ? '${e.response?.data['detail']}' : '';
-          if (e.response?.statusCode == 400 && detail.toLowerCase().contains('invite')) {
-            // Not registered yet and no valid invite — surface, don't proceed.
-            await authService.signOut();
-            setState(() => _errorMessage = detail);
-            return;
-          }
-          // Otherwise the backend call is best-effort; continue.
+        // The account itself lives in our backend. A signup whose backend call
+        // could not run yet (email confirmation, a dropped connection) is
+        // finished here, from the invite code kept on the device.
+        final result = await registration.ensureRegistered();
+        if (result.outcome == RegistrationOutcome.needsInvite) {
+          // Not registered and no valid invite — surface it, don't proceed.
+          await authService.signOut();
+          setState(() =>
+              _errorMessage = result.message ?? 'An invite code is required.');
+          return;
         }
 
-        if (mounted) {
-          context.go('/home');
-        }
+        if (mounted) await _goAfterSignIn();
       } else {
         if (_passwordController.text != _confirmPasswordController.text) {
           setState(() => _errorMessage = 'Passwords do not match');
           return;
         }
 
+        // Check the invite before any account exists, so a typo costs nothing.
+        final inviteCode = _inviteCodeController.text.trim();
+        if (!await _acceptInviteCode(inviteCode)) return;
+
         final res = await authService.signUpWithEmail(
           email: _emailController.text.trim(),
           password: _passwordController.text,
           displayName: _nameController.text.trim(),
         );
-
-        // Cache the invite code so the first login can finish registration even
-        // if the /db/signup call below can't run yet.
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString(
-            'pendingInviteCode', _inviteCodeController.text.trim());
 
         // Email-confirmation projects return no session at signup; the user
         // must confirm before they can sign in.
@@ -150,22 +174,22 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           return;
         }
 
-        // Session present — register with backend right away.
-        try {
-          await apiClient.post('/db/signup', data: {
-            'email': _emailController.text.trim(),
-            'name': _nameController.text.trim(),
-            'password': _passwordController.text,
-            'inviteCode': _inviteCodeController.text.trim(),
-          });
-          await prefs.remove('pendingInviteCode');
-        } catch (_) {
-          // Left cached; first login will finish registration.
+        // Session present — register with the backend right away. Anything
+        // that fails here stays cached and the first login finishes the job.
+        final result = await registration.registerNewAccount(
+          email: _emailController.text.trim(),
+          name: _nameController.text.trim(),
+          password: _passwordController.text,
+          inviteCode: inviteCode,
+        );
+        if (result.outcome == RegistrationOutcome.needsInvite) {
+          await authService.signOut();
+          setState(() =>
+              _errorMessage = result.message ?? 'That invite code is not valid');
+          return;
         }
 
-        if (mounted) {
-          context.go('/home');
-        }
+        if (mounted) await _goAfterSignIn();
       }
     } on Exception catch (e) {
       setState(() {
@@ -186,17 +210,22 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
 
     try {
       final authService = ref.read(authServiceProvider);
-      final apiClient = ref.read(apiClientProvider);
-      
-      final success = await authService.signInWithGoogle();
-      if (success) {
-        // Register with backend (this might run after redirect depending on OAuth flow)
-        try {
-          await apiClient.post('/db/login');
-        } catch (_) {}
-        
-        if (mounted) context.go('/home');
+
+      // OAuth navigates away from this screen (a full page redirect on web, the
+      // system browser on mobile), so the invite code is verified and stored
+      // now. Registration itself happens when the session lands — see the
+      // auth listener in app.dart — because this widget may be long gone.
+      if (!_isLogin) {
+        final inviteCode = _inviteCodeController.text.trim();
+        if (inviteCode.isEmpty) {
+          setState(() => _errorMessage =
+              'Enter your invite code before continuing with Google');
+          return;
+        }
+        if (!await _acceptInviteCode(inviteCode)) return;
       }
+
+      await authService.signInWithGoogle();
     } on Exception catch (e) {
       setState(() {
         _errorMessage = _getErrorMessage(e);
@@ -460,10 +489,23 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
               const SizedBox(height: 16),
               TextFormField(
                 controller: _inviteCodeController,
-                decoration: const InputDecoration(
+                textCapitalization: TextCapitalization.characters,
+                decoration: InputDecoration(
                   labelText: 'Invite Code',
-                  prefixIcon: Icon(Icons.qr_code),
+                  prefixIcon: const Icon(Icons.qr_code),
+                  helperText: _inviteMessage ??
+                      'A friend\'s code, or the code from a group link',
+                  helperStyle: TextStyle(
+                    color: _inviteMessage != null
+                        ? AppTheme.successColor
+                        : Colors.white.withValues(alpha: 0.4),
+                  ),
                 ),
+                onChanged: (_) {
+                  if (_inviteMessage != null) {
+                    setState(() => _inviteMessage = null);
+                  }
+                },
                 validator: (v) =>
                     v == null || v.isEmpty ? 'Invite code is required' : null,
               ),
@@ -588,8 +630,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
               ),
             ),
 
-            // Google sign in (disabled for now)
-            // ignore: dead_code
+            // Google sign in
             if (_enableGoogleSignIn) ...[
               const SizedBox(height: 16),
               Row(
@@ -618,7 +659,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                 child: OutlinedButton.icon(
                   onPressed: _isLoading ? null : _handleGoogleSignIn,
                   icon: const Icon(Icons.g_mobiledata, size: 24),
-                  label: const Text('Continue with Google'),
+                  label: Text(_isLogin
+                      ? 'Continue with Google'
+                      : 'Sign up with Google'),
                   style: OutlinedButton.styleFrom(
                     side: BorderSide(color: Colors.white.withValues(alpha: 0.2)),
                     shape: RoundedRectangleBorder(
