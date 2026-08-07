@@ -5,7 +5,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/providers.dart';
 import '../../../core/services/auth_service.dart';
-import '../../../core/services/registration_service.dart';
 import '../../../core/utils/app_theme.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
@@ -154,11 +153,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         // could not run yet (email confirmation, a dropped connection) is
         // finished here, from the invite code kept on the device.
         final result = await registration.ensureRegistered();
-        if (result.outcome == RegistrationOutcome.needsInvite) {
-          // Not registered and no valid invite — surface it, don't proceed.
-          await authService.signOut();
-          setState(() =>
-              _errorMessage = result.message ?? 'An invite code is required.');
+        if (result.isBlocked) {
+          // The sign-in itself was fine — the account behind it is pending an
+          // invite code, or an admin switched it off. Signing them straight
+          // back out would strand them with no way to fix either; the gate
+          // screen takes the code, or explains why no code will help.
+          if (mounted) context.go('/complete-signup');
           return;
         }
 
@@ -206,10 +206,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           password: _passwordController.text,
           inviteCode: inviteCode,
         );
-        if (result.outcome == RegistrationOutcome.needsInvite) {
-          await authService.signOut();
-          setState(() =>
-              _errorMessage = result.message ?? 'That invite code is not valid');
+        if (result.isBlocked) {
+          if (mounted) context.go('/complete-signup');
           return;
         }
 

@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/providers.dart';
 import 'core/router/router.dart';
-import 'core/services/registration_service.dart';
 import 'core/utils/app_theme.dart';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -21,6 +20,22 @@ class _SplitLLMAppState extends ConsumerState<SplitLLMApp> {
   @override
   void initState() {
     super.initState();
+
+    // Any request refused because the account is gated lands here. It is a
+    // backstop for the routing below: a session that was fine a moment ago can
+    // be switched off by an admin mid-use, and this catches that on the very
+    // next request rather than leaving a dead-looking screen.
+    ref.read(apiClientProvider).onAccountBlocked = (_) {
+      final router = ref.read(routerProvider);
+      // routeInformationProvider rather than GoRouter.state: it is always
+      // readable, including before the first route has been resolved.
+      final here = router.routeInformationProvider.value.uri.path;
+      if (here == '/complete-signup') return;
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => router.go('/complete-signup'),
+      );
+    };
+
     Supabase.instance.client.auth.onAuthStateChange.listen((data) {
       if (data.event == AuthChangeEvent.passwordRecovery) {
         // When recovering password, the user is signed in and should be redirected to the account screen
@@ -51,8 +66,10 @@ class _SplitLLMAppState extends ConsumerState<SplitLLMApp> {
       if (!mounted) return;
       final router = ref.read(routerProvider);
 
-      if (result.outcome == RegistrationOutcome.needsInvite) {
-        // Signed in with Google but no account yet and no usable code.
+      if (result.isBlocked) {
+        // Either signed in with no usable invite code, or switched off by an
+        // admin. The one screen handles both and works out which from the
+        // account itself.
         WidgetsBinding.instance.addPostFrameCallback(
           (_) => router.go('/complete-signup'),
         );

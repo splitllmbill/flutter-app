@@ -42,7 +42,28 @@ class InviteCheck {
   }
 }
 
-enum RegistrationOutcome { registered, needsInvite, failed }
+/// The three states an account can be in on the server. Anything other than
+/// [active] closes every data route, so the app has to act on it.
+class AccountStatus {
+  static const String active = 'active';
+
+  /// Signed in, but never supplied an invite code. Fixable by the person.
+  static const String pending = 'pending';
+
+  /// Switched off by an admin. Only an admin can undo it.
+  static const String inactive = 'inactive';
+}
+
+enum RegistrationOutcome {
+  registered,
+
+  /// The account exists but is parked until an invite code is redeemed.
+  needsInvite,
+
+  /// An admin switched this account off; an invite code will not help.
+  deactivated,
+  failed,
+}
 
 class RegistrationResult {
   final RegistrationOutcome outcome;
@@ -51,6 +72,29 @@ class RegistrationResult {
   const RegistrationResult(this.outcome, {this.message});
 
   bool get isRegistered => outcome == RegistrationOutcome.registered;
+
+  /// Signed in, but held at the door — the app must not carry on to /home.
+  bool get isBlocked =>
+      outcome == RegistrationOutcome.needsInvite ||
+      outcome == RegistrationOutcome.deactivated;
+
+  /// Reads the account the backend just handed back. Signing up without a
+  /// code is no longer an error — it returns a pending account instead — so
+  /// the status is what decides whether registration actually finished.
+  factory RegistrationResult.fromAccount(dynamic data) {
+    final status = data is Map ? '${data['status'] ?? AccountStatus.active}' : '';
+    switch (status) {
+      case AccountStatus.pending:
+        return const RegistrationResult(RegistrationOutcome.needsInvite,
+            message: 'An invite code is required to finish setting up.');
+      case AccountStatus.inactive:
+        return const RegistrationResult(RegistrationOutcome.deactivated,
+            message:
+                'This account has been deactivated. Contact an administrator.');
+      default:
+        return const RegistrationResult(RegistrationOutcome.registered);
+    }
+  }
 }
 
 /// Bridges Supabase auth and the SplitLLM account behind it.
@@ -128,12 +172,14 @@ class RegistrationService {
 
     final invite = (inviteCode ?? await pendingInviteCode()).trim();
     try {
-      await _api.post('/db/login', data: {
+      final response = await _api.post('/db/login', data: {
         'email': user.email,
         if (invite.isNotEmpty) 'inviteCode': invite,
       });
-      await clearInviteCode();
-      return const RegistrationResult(RegistrationOutcome.registered);
+      final result = RegistrationResult.fromAccount(response.data);
+      // Keep a code that has not been spent yet, so a retry can still use it.
+      if (result.isRegistered) await clearInviteCode();
+      return result;
     } on DioException catch (e) {
       final detail =
           e.response?.data is Map ? '${e.response?.data['detail']}' : '';
@@ -149,6 +195,46 @@ class RegistrationService {
     }
   }
 
+  /// Redeem an invite code for an account that was created without one.
+  ///
+  /// Separate from [registerNewAccount] because the account already exists by
+  /// this point — all that is missing is the code that unlocks it.
+  Future<RegistrationResult> activate(String inviteCode) async {
+    try {
+      final response =
+          await _api.post('/db/activate', data: {'inviteCode': inviteCode});
+      final result = RegistrationResult.fromAccount(response.data);
+      if (result.isRegistered) await clearInviteCode();
+      return result;
+    } on DioException catch (e) {
+      final detail =
+          e.response?.data is Map ? '${e.response?.data['detail']}' : '';
+      if (e.response?.statusCode == 403) {
+        return RegistrationResult(RegistrationOutcome.deactivated,
+            message: detail);
+      }
+      return RegistrationResult(RegistrationOutcome.needsInvite,
+          message: detail.isEmpty ? 'That invite code is not valid' : detail);
+    }
+  }
+
+  /// The account's current status, straight from the server.
+  ///
+  /// Null means the question could not be answered — unreachable backend, no
+  /// account yet. Callers must not read that as "active": the gate screen
+  /// bounces active accounts to /home, and a failed check that claimed
+  /// "active" would bounce them into a 403 and straight back here, forever.
+  Future<String?> accountStatus() async {
+    try {
+      final response = await _api.get('/db/user/account');
+      final data = response.data;
+      if (data is Map) return '${data['status'] ?? AccountStatus.active}';
+    } catch (_) {
+      // Fall through to null.
+    }
+    return null;
+  }
+
   /// Register a brand-new email/password account.
   Future<RegistrationResult> registerNewAccount({
     required String email,
@@ -157,14 +243,15 @@ class RegistrationService {
     required String inviteCode,
   }) async {
     try {
-      await _api.post('/db/signup', data: {
+      final response = await _api.post('/db/signup', data: {
         'email': email,
         'name': name,
         'password': password,
         'inviteCode': inviteCode,
       });
-      await clearInviteCode();
-      return const RegistrationResult(RegistrationOutcome.registered);
+      final result = RegistrationResult.fromAccount(response.data);
+      if (result.isRegistered) await clearInviteCode();
+      return result;
     } on DioException catch (e) {
       final detail =
           e.response?.data is Map ? '${e.response?.data['detail']}' : '';

@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/providers.dart';
@@ -15,12 +16,13 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> wit
   
   List<dynamic> _users = [];
   List<dynamic> _issues = [];
+  List<dynamic> _tree = [];
   bool _isLoading = true;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _tabController = TabController(length: 4, vsync: this);
     _loadData();
   }
   
@@ -38,11 +40,13 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> wit
     try {
       final api = ref.read(apiClientProvider);
       final usersRes = await api.get('/db/admin/users');
+      final treeRes = await api.get('/db/admin/users/tree');
       final issuesRes = await api.get('/db/admin/issues');
       final modelsRes = await api.get('/db/admin/models');
-      
+
       setState(() {
         _users = usersRes.data;
+        _tree = treeRes.data;
         _issues = issuesRes.data;
         _availableModels = modelsRes.data['availableModels'] ?? [];
         _isLoading = false;
@@ -64,6 +68,30 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> wit
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Failed to delete user')),
       );
+    }
+  }
+
+  /// Switch an account on or off. Deactivating closes every data route to
+  /// that person until an admin turns them back on.
+  Future<void> _setUserStatus(String uid, String status) async {
+    try {
+      await ref
+          .read(apiClientProvider)
+          .put('/db/admin/users/$uid/status', data: {'status': status});
+      await _loadData();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(status == 'active' ? 'User activated' : 'User deactivated'),
+          backgroundColor: AppTheme.successColor,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      final detail = e is DioException && e.response?.data is Map
+          ? '${e.response?.data['detail']}'
+          : 'Failed to update status';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(detail)));
     }
   }
 
@@ -103,8 +131,10 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> wit
         title: const Text('Admin Dashboard'),
         bottom: TabBar(
           controller: _tabController,
+          isScrollable: true,
           tabs: const [
             Tab(icon: Icon(Icons.people), text: 'Users'),
+            Tab(icon: Icon(Icons.account_tree), text: 'Invite Tree'),
             Tab(icon: Icon(Icons.model_training), text: 'Models'),
             Tab(icon: Icon(Icons.report_problem), text: 'Issues'),
           ],
@@ -116,6 +146,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> wit
               controller: _tabController,
               children: [
                 _buildUsersTab(),
+                _buildTreeTab(),
                 _buildModelsTab(),
                 _buildIssuesTab(),
               ],
@@ -124,29 +155,206 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> wit
   }
 
   Widget _buildUsersTab() {
+    // Placeholders are counted on their own: they are group bookkeeping, not
+    // people who signed up, so folding them into "active" would inflate it.
+    final placeholders = _users.where((u) => u['isPhantom'] == true).toList();
+    final real = _users.where((u) => u['isPhantom'] != true).toList();
+    final active = real.where((u) => _statusOf(u) == 'active').length;
+    final pending = real.where((u) => _statusOf(u) == 'pending').length;
+    final inactive = real.where((u) => _statusOf(u) == 'inactive').length;
+
     return ListView.builder(
       padding: const EdgeInsets.all(16),
-      itemCount: _users.length,
+      itemCount: _users.length + 1,
       itemBuilder: (context, index) {
-        final user = _users[index];
+        if (index == 0) {
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                _buildStatBadge('Active', '$active'),
+                _buildStatBadge('Pending', '$pending'),
+                _buildStatBadge('Inactive', '$inactive'),
+                if (placeholders.isNotEmpty)
+                  _buildStatBadge('Placeholders', '${placeholders.length}'),
+              ],
+            ),
+          );
+        }
+
+        final user = _users[index - 1];
+        final status = _statusOf(user);
+        // A placeholder was never a sign-up; active/inactive would be a lie.
+        final isPhantom = user['isPhantom'] == true;
+        final uid = '${user['firebaseUid']}';
+
         return Card(
           margin: const EdgeInsets.only(bottom: 8),
           child: ListTile(
-            title: Text(user['name'] ?? 'Unknown'),
+            leading: _statusDot(isPhantom ? 'phantom' : status),
+            title: Row(
+              children: [
+                Flexible(child: Text(user['name'] ?? 'Unknown')),
+                const SizedBox(width: 8),
+                _statusChip(isPhantom ? 'phantom' : status),
+              ],
+            ),
             subtitle: Text('${user['email']} • Role: ${user['role']}'),
-            trailing: PopupMenuButton(
+            trailing: PopupMenuButton<String>(
               itemBuilder: (context) => [
+                if (!isPhantom)
+                  status == 'active'
+                      ? const PopupMenuItem(
+                          value: 'deactivate', child: Text('Deactivate'))
+                      : const PopupMenuItem(
+                          value: 'activate', child: Text('Activate')),
                 const PopupMenuItem(value: 'reset', child: Text('Reset Password')),
                 const PopupMenuItem(value: 'delete', child: Text('Delete User')),
               ],
               onSelected: (val) {
-                if (val == 'reset') _resetPassword(user['firebaseUid']);
-                if (val == 'delete') _deleteUser(user['firebaseUid']);
+                if (val == 'activate') _setUserStatus(uid, 'active');
+                if (val == 'deactivate') _setUserStatus(uid, 'inactive');
+                if (val == 'reset') _resetPassword(uid);
+                if (val == 'delete') _deleteUser(uid);
               },
             ),
           ),
         );
       },
+    );
+  }
+
+  /// Accounts written before the status field existed have none; they work
+  /// normally, so they read as active — same rule the backend applies.
+  String _statusOf(dynamic user) => '${user['status'] ?? 'active'}';
+
+  static const Map<String, ({Color color, String label})> _statusStyles = {
+    'active': (color: AppTheme.successColor, label: 'ACTIVE'),
+    'inactive': (color: AppTheme.errorColor, label: 'INACTIVE'),
+    'pending': (color: Colors.orange, label: 'PENDING INVITE'),
+    'phantom': (color: Colors.blueGrey, label: 'PLACEHOLDER'),
+  };
+
+  Widget _statusDot(String status) {
+    final style = _statusStyles[status] ?? _statusStyles['active']!;
+    return Container(
+      width: 10,
+      height: 10,
+      decoration: BoxDecoration(color: style.color, shape: BoxShape.circle),
+    );
+  }
+
+  Widget _statusChip(String status) {
+    final style = _statusStyles[status] ?? _statusStyles['active']!;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: style.color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: style.color.withValues(alpha: 0.5)),
+      ),
+      child: Text(
+        style.label,
+        style: TextStyle(
+            color: style.color, fontSize: 9, fontWeight: FontWeight.bold),
+      ),
+    );
+  }
+
+  /// Who invited whom, top to bottom.
+  ///
+  /// Roots are people nobody here invited: the founding account, and anyone
+  /// whose inviter has since deleted their account.
+  Widget _buildTreeTab() {
+    if (_tree.isEmpty) {
+      return const Center(child: Text('No users yet'));
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.all(16),
+      itemCount: _tree.length,
+      itemBuilder: (context, index) => Card(
+        margin: const EdgeInsets.only(bottom: 8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: _buildTreeNode(_tree[index]),
+        ),
+      ),
+    );
+  }
+
+  /// One person and everyone below them. Indentation comes from the nesting
+  /// container, so this recurses without tracking a depth.
+  Widget _buildTreeNode(dynamic node) {
+    final children = (node['children'] as List?) ?? const [];
+    final status = node['isPhantom'] == true ? 'phantom' : '${node['status']}';
+    final total = node['totalInvited'] ?? 0;
+
+    final header = Padding(
+      padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
+      child: Row(
+        children: [
+          _statusDot(status),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        node['name'] ?? 'Unknown',
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    if (node['role'] == 'admin')
+                      const Padding(
+                        padding: EdgeInsets.only(right: 6),
+                        child: Icon(Icons.shield,
+                            size: 13, color: AppTheme.primaryColor),
+                      ),
+                    _statusChip(status),
+                  ],
+                ),
+                Text(
+                  '${node['email'] ?? ''}'
+                  '${total > 0 ? '  •  $total invited' : ''}',
+                  style: const TextStyle(
+                      fontSize: 12, color: AppTheme.textSecondary),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (children.isEmpty) return header;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        header,
+        // A rail down the left of the subtree: each level of nesting adds one
+        // indent and one line, so a deep branch stays readable.
+        Container(
+          margin: const EdgeInsets.only(left: 18),
+          decoration: BoxDecoration(
+            border: Border(
+              left: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final child in children) _buildTreeNode(child),
+            ],
+          ),
+        ),
+      ],
     );
   }
 

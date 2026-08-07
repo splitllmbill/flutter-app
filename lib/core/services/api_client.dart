@@ -9,9 +9,16 @@ class ApiClient {
   final AuthService _authService;
   VoidCallback? onUnauthorized;
 
+  /// Called with the server's account status ('pending' or 'inactive') when a
+  /// request is refused because the account is not active. Signing out would
+  /// be wrong here — the session is fine, the account is the problem — so this
+  /// hands off to whoever can show the right screen. See app.dart.
+  void Function(String status)? onAccountBlocked;
+
   ApiClient({
     required AuthService authService,
     this.onUnauthorized,
+    this.onAccountBlocked,
   }) : _authService = authService {
     _dio = Dio(
       BaseOptions(
@@ -66,6 +73,18 @@ class ApiClient {
         onUnauthorized?.call();
       }
     }
+
+    // A gated account: pending an invite code, or switched off by an admin.
+    // The backend names which in a header so this does not have to read prose.
+    // /db/activate is exempt — it is the way *out* of that state, and its own
+    // 403 means the code was refused, which its caller reports itself.
+    final status = err.response?.headers.value('x-account-status');
+    if (err.response?.statusCode == 403 &&
+        status != null &&
+        !err.requestOptions.path.contains('/activate')) {
+      onAccountBlocked?.call(status);
+    }
+
     handler.next(err);
   }
 
