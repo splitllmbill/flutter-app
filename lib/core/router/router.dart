@@ -12,6 +12,7 @@ import '../../features/events/presentation/event_detail_screen.dart';
 import '../../features/events/presentation/create_event_screen.dart';
 import '../../features/events/presentation/import_splitwise_screen.dart';
 import '../../features/events/presentation/join_group_screen.dart';
+import '../../features/expenses/presentation/bulk_import_screen.dart';
 import '../../features/expenses/presentation/create_expense_screen.dart';
 import '../../features/expenses/presentation/expense_detail_screen.dart';
 import '../../features/expenses/presentation/share_bill_screen.dart';
@@ -207,6 +208,11 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/createExpense',
             builder: (context, state) => const CreateExpenseScreen(),
+          ),
+          // Many expenses at once, from JSON any chatbot can produce.
+          GoRoute(
+            path: '/bulk-add',
+            builder: (context, state) => const BulkImportScreen(),
           ),
           // Group/friend expenses use the split UI (equal/percentage/custom),
           // which builds the shares + payShares the backend needs. Personal

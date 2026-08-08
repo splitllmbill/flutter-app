@@ -118,6 +118,14 @@ class _PersonalExpensesScreenState extends ConsumerState<PersonalExpensesScreen>
         title: const Text('Personal Expenses'),
         actions: [
           IconButton(
+            icon: const Icon(Icons.playlist_add),
+            tooltip: 'Bulk add',
+            onPressed: () async {
+              final added = await context.push('/bulk-add');
+              if (added == true) _loadExpenses();
+            },
+          ),
+          IconButton(
             icon: Icon(_isAddingViaChatbot ? Icons.list : Icons.chat_bubble_outline),
             onPressed: () => setState(() => _isAddingViaChatbot = !_isAddingViaChatbot),
             tooltip: _isAddingViaChatbot ? 'Show list' : 'AI Chat',
