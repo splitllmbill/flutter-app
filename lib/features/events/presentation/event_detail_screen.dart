@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -60,35 +61,130 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen>
     }
   }
 
-  Future<void> _deleteEvent() async {
-    final confirm = await showDialog<bool>(
+  Future<void> _deleteEvent({bool force = false}) async {
+    if (!force) {
+      final count = _expenses.length;
+      final confirm = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Delete Event'),
+          content: Text(
+            count == 0
+                ? 'Are you sure you want to delete this event?'
+                : 'Deleting this group also deletes its $count '
+                    'transaction${count == 1 ? '' : 's'}. Are you sure?',
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancel')),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              style: TextButton.styleFrom(foregroundColor: AppTheme.errorColor),
+              child: const Text('Delete'),
+            ),
+          ],
+        ),
+      );
+      if (confirm != true) return;
+    }
+
+    try {
+      await ref.read(apiClientProvider).delete(
+            '/db/event/${widget.eventId}',
+            queryParameters: force ? {'force': 'true'} : null,
+          );
+      if (mounted) context.go('/events');
+    } on DioException catch (e) {
+      // The backend refuses while money is still owed inside the group, and
+      // names who owes whom. Showing that beats "failed to delete" — and if
+      // this is your own group, you can still insist.
+      final detail = e.response?.data is Map ? e.response!.data['detail'] : null;
+      if (e.response?.statusCode == 409 &&
+          detail is Map &&
+          detail['code'] == 'event_has_unsettled_dues') {
+        if (!mounted) return;
+        final anyway = await _confirmUnsettledDelete(
+          Map<String, dynamic>.from(detail),
+        );
+        if (anyway == true) await _deleteEvent(force: true);
+        return;
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              detail is Map
+                  ? '${detail['message'] ?? 'Failed to delete event'}'
+                  : 'Failed to delete event',
+            ),
+          ),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Failed to delete event')),
+        );
+      }
+    }
+  }
+
+  /// Explains what is still outstanding, and offers the override to whoever
+  /// created the group. Deleting anyway destroys the record of who owed whom,
+  /// so the wording says that rather than presenting it as a normal action.
+  Future<bool?> _confirmUnsettledDelete(Map<String, dynamic> detail) {
+    final outstanding = (detail['outstanding'] as List?) ?? const [];
+    final canForce = detail['canForce'] == true;
+
+    return showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Delete Event'),
-        content: const Text('Are you sure you want to delete this event?'),
+        title: const Text('Balances not settled'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('${detail['message'] ?? 'This group still has unsettled balances.'}'),
+            const SizedBox(height: 12),
+            for (final row in outstanding.take(5))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Text(
+                  '${row['debtor']} owes ${row['creditor']} '
+                  '${AppUtils.formatCurrency(
+                    ((row['amount'] as num?) ?? 0).toDouble(),
+                    currency: _event?['currency'] as String?,
+                  )}',
+                  style: const TextStyle(color: AppTheme.textSecondary),
+                ),
+              ),
+            if (outstanding.length > 5)
+              Text('…and ${outstanding.length - 5} more',
+                  style: const TextStyle(color: AppTheme.textSecondary)),
+            if (canForce) ...[
+              const SizedBox(height: 12),
+              const Text(
+                'You created this group, so you can delete it anyway — the '
+                'record of who owed whom goes with it.',
+                style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+              ),
+            ],
+          ],
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: TextButton.styleFrom(foregroundColor: AppTheme.errorColor),
-            child: const Text('Delete'),
-          ),
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(canForce ? 'Cancel' : 'OK')),
+          if (canForce)
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              style: TextButton.styleFrom(foregroundColor: AppTheme.errorColor),
+              child: const Text('Delete anyway'),
+            ),
         ],
       ),
     );
-
-    if (confirm == true) {
-      try {
-        await ref.read(apiClientProvider).delete('/db/event/${widget.eventId}');
-        if (mounted) context.go('/events');
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Failed to delete event')),
-          );
-        }
-      }
-    }
   }
 
   @override
