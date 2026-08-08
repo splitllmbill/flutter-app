@@ -118,7 +118,8 @@ class ApiClient {
   Future<Response> delete(
     String path, {
     dynamic data,
+    Map<String, dynamic>? queryParameters,
   }) {
-    return _dio.delete(path, data: data);
+    return _dio.delete(path, data: data, queryParameters: queryParameters);
   }
 }
