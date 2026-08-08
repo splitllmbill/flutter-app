@@ -145,6 +145,14 @@ class _PersonalExpensesScreenState extends ConsumerState<PersonalExpensesScreen>
             ],
           ),
           IconButton(
+            icon: const Icon(Icons.autorenew),
+            tooltip: 'Subscriptions',
+            onPressed: () async {
+              await context.push('/recurring');
+              if (mounted) _loadExpenses();
+            },
+          ),
+          IconButton(
             icon: Icon(_isAddingViaChatbot ? Icons.list : Icons.chat_bubble_outline),
             onPressed: () => setState(() => _isAddingViaChatbot = !_isAddingViaChatbot),
             tooltip: _isAddingViaChatbot ? 'Show list' : 'AI Chat',
