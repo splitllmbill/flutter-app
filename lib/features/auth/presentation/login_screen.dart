@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/providers.dart';
+import '../../../core/services/account_gate.dart';
 import '../../../core/utils/app_theme.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
@@ -116,16 +117,24 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         try {
           // No password: Supabase already authenticated us and the backend
           // stores no copy, so sending one would leak it for nothing.
-          await apiClient.post('/db/login', data: {
+          final res = await apiClient.post('/db/login', data: {
             'email': _emailController.text.trim(),
             if (pendingInvite.isNotEmpty) 'inviteCode': pendingInvite,
           });
+          // Signing up without a code is no longer refused — it returns a
+          // pending account instead. The sign-in itself was fine, so ejecting
+          // them would strand them with no way to supply the code they need;
+          // the gate screen takes it, or explains that no code will help.
+          if (AccountStatus.blocks('${(res.data as Map?)?['status'] ?? ''}')) {
+            if (mounted) context.go('/complete-signup');
+            return;
+          }
           await prefs.remove('pendingInviteCode');
         } on DioException catch (e) {
           final detail =
               e.response?.data is Map ? '${e.response?.data['detail']}' : '';
           if (e.response?.statusCode == 400 && detail.toLowerCase().contains('invite')) {
-            // Not registered yet and no valid invite — surface, don't proceed.
+            // A code that was supplied and rejected is a typo worth reporting.
             await authService.signOut();
             setState(() => _errorMessage = detail);
             return;
@@ -175,11 +184,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
 
         // Session present — register with backend right away.
         try {
-          await apiClient.post('/db/signup', data: {
+          final res = await apiClient.post('/db/signup', data: {
             'email': _emailController.text.trim(),
             'name': _nameController.text.trim(),
             'inviteCode': _inviteCodeController.text.trim(),
           });
+          if (AccountStatus.blocks('${(res.data as Map?)?['status'] ?? ''}')) {
+            if (mounted) context.go('/complete-signup');
+            return;
+          }
           await prefs.remove('pendingInviteCode');
         } catch (_) {
           // Left cached; first login will finish registration.

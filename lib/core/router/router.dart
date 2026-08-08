@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../providers.dart';
 import '../widgets/shell_screen.dart';
 import '../../features/landing/presentation/landing_screen.dart';
+import '../../features/auth/presentation/complete_signup_screen.dart';
 import '../../features/auth/presentation/login_screen.dart';
 import '../../features/dashboard/presentation/dashboard_screen.dart';
 import '../../features/events/presentation/events_screen.dart';
@@ -48,9 +49,12 @@ final routerProvider = Provider<GoRouter>((ref) {
       // bouncing them to the landing page would drop the code they arrived with.
       final isInvite = state.matchedLocation.startsWith('/join/') ||
           state.matchedLocation.startsWith('/i/');
+      // Signed in but the account is gated: this is the only place to fix it.
+      final isCompletingSignup = state.matchedLocation == '/complete-signup';
 
       // Allow payment, legal and invite pages without auth
       if (isPayment || isLegal || isInvite) return null;
+      if (isCompletingSignup) return isAuthenticated ? null : '/';
 
       if (!isAuthenticated && !isLoggingIn && !isLanding) {
         return '/';
@@ -99,6 +103,12 @@ final routerProvider = Provider<GoRouter>((ref) {
           joinCode: state.pathParameters['code'] ?? '',
           inviteCode: state.uri.queryParameters['invite'] ?? '',
         ),
+      ),
+
+      // Invite-code prompt for a session whose account is not usable yet
+      GoRoute(
+        path: '/complete-signup',
+        builder: (context, state) => const CompleteSignupScreen(),
       ),
 
       // Public payment route (no shell)
