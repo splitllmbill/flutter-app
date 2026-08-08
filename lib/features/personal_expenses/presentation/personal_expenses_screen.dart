@@ -177,6 +177,13 @@ class _PersonalExpensesScreenState extends ConsumerState<PersonalExpensesScreen>
           return Card(
             margin: const EdgeInsets.only(bottom: 8),
             child: ListTile(
+              // Personal expenses were the only list whose rows went nowhere,
+              // so a typo in one was permanent. The detail screen already has
+              // edit and delete — it just had no way in from here.
+              onTap: () async {
+                await context.push('/expense/${expense.id}');
+                if (mounted) _loadExpenses();
+              },
               leading: CircleAvatar(
                 backgroundColor: AppTheme.primaryColor.withValues(alpha: 0.15),
                 child: const Icon(Icons.receipt, color: AppTheme.primaryColor, size: 20),
