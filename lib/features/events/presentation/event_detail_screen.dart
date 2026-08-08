@@ -20,13 +20,14 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen>
   Map<String, dynamic>? _event;
   List<ExpenseModel> _expenses = [];
   Map<String, dynamic>? _dues;
+  Map<String, dynamic>? _summary;
   bool _isLoading = true;
   late TabController _tabController;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(length: 3, vsync: this);
     _loadData();
   }
 
@@ -44,6 +45,7 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen>
         api.get('/db/event/${widget.eventId}'),
         api.get('/db/event/${widget.eventId}/expenses'),
         api.get('/db/user/event/${widget.eventId}/dues'),
+        api.get('/db/event/${widget.eventId}/summary'),
       ]);
 
       setState(() {
@@ -53,6 +55,7 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen>
             : (results[1].data['expenses'] ?? []);
         _expenses = expList.map<ExpenseModel>((e) => ExpenseModel.fromJson(e)).toList();
         _dues = results[2].data;
+        _summary = results[3].data;
         _isLoading = false;
       });
     } catch (e) {
@@ -115,6 +118,19 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen>
               }
             },
           ),
+          // Re-importing a Splitwise export adds only the rows this group
+          // has not seen, so topping up after a trip is safe to repeat.
+          IconButton(
+            icon: const Icon(Icons.file_download_outlined),
+            tooltip: 'Import expenses',
+            onPressed: () async {
+              final result =
+                  await context.push('/event/${widget.eventId}/import');
+              if (result == true) {
+                _loadData();
+              }
+            },
+          ),
           IconButton(
             icon: const Icon(Icons.delete_outline),
             onPressed: _deleteEvent,
@@ -126,6 +142,7 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen>
           tabs: const [
             Tab(text: 'Expenses'),
             Tab(text: 'Balances'),
+            Tab(text: 'Totals'),
           ],
         ),
       ),
@@ -145,6 +162,7 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen>
               children: [
                 _buildExpensesList(),
                 _buildBalances(),
+                _buildTotals(),
               ],
             ),
     );
@@ -194,6 +212,146 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen>
             ),
           );
         },
+      ),
+    );
+  }
+
+  /// Where the money went, as opposed to who owes whom.
+  ///
+  /// "Paid" is what someone put on the table, "spend" is what the bills
+  /// actually cost them, and "net" is the difference — the Balances tab next
+  /// door answers a different question and a single number would blur them.
+  Widget _buildTotals() {
+    final summary = _summary;
+    if (summary == null) {
+      return const Center(
+        child: Text('Totals unavailable',
+            style: TextStyle(color: AppTheme.textSecondary)),
+      );
+    }
+
+    final currency = '${summary['currency'] ?? ''}';
+    final members = (summary['members'] as List?) ?? const [];
+    final total = (summary['groupTotal'] as num?)?.toDouble() ?? 0;
+    final count = summary['expenseCount'] ?? 0;
+
+    String money(num? v) =>
+        AppUtils.formatCurrency((v ?? 0).toDouble(), currency: currency);
+
+    return RefreshIndicator(
+      onRefresh: _loadData,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                children: [
+                  const Text('Group total',
+                      style: TextStyle(color: AppTheme.textSecondary)),
+                  const SizedBox(height: 6),
+                  Text(
+                    money(total),
+                    style: const TextStyle(
+                        fontSize: 30, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '$count expense${count == 1 ? '' : 's'}',
+                    style: const TextStyle(
+                        fontSize: 12, color: AppTheme.textSecondary),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          const Padding(
+            padding: EdgeInsets.only(left: 4, bottom: 8),
+            child: Text('Per member',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+          ),
+          if (members.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('No members yet',
+                  style: TextStyle(color: AppTheme.textSecondary)),
+            ),
+          for (final member in members)
+            _buildMemberTotal(member, money),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMemberTotal(dynamic member, String Function(num?) money) {
+    final net = (member['net'] as num?)?.toDouble() ?? 0;
+    // Positive means the group still owes them; the sign is the whole point,
+    // so it gets the colour rather than the amount alone.
+    final isOwed = net > 0.005;
+    final isSettled = net.abs() <= 0.005;
+    final netColour = isSettled
+        ? AppTheme.textSecondary
+        : (isOwed ? AppTheme.successColor : AppTheme.errorColor);
+    final settled = (member['settled'] as num?)?.toDouble() ?? 0;
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    member['isYou'] == true
+                        ? '${member['name'] ?? 'Unknown'} (you)'
+                        : '${member['name'] ?? 'Unknown'}',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+                Text(
+                  isSettled
+                      ? 'settled up'
+                      : (isOwed
+                          ? 'is owed ${money(net)}'
+                          : 'owes ${money(-net)}'),
+                  style: TextStyle(color: netColour, fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                _totalCell('Spent', money(member['spend'])),
+                _totalCell('Paid', money(member['paid'])),
+                if (settled.abs() > 0.005)
+                  _totalCell(
+                    settled > 0 ? 'Settled out' : 'Settled in',
+                    money(settled.abs()),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _totalCell(String label, String value) {
+    return Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label,
+              style: const TextStyle(
+                  fontSize: 11, color: AppTheme.textSecondary)),
+          const SizedBox(height: 2),
+          Text(value, style: const TextStyle(fontWeight: FontWeight.w600)),
+        ],
       ),
     );
   }
