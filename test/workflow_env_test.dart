@@ -53,7 +53,8 @@ Map<String, String> _jobs(String yaml) {
   final body = StringBuffer();
 
   void flush() {
-    if (current != null) jobs[current!] = body.toString();
+    final id = current;
+    if (id != null) jobs[id] = body.toString();
     body.clear();
   }
 
