@@ -117,13 +117,32 @@ class _PersonalExpensesScreenState extends ConsumerState<PersonalExpensesScreen>
       appBar: AppBar(
         title: const Text('Personal Expenses'),
         actions: [
-          IconButton(
+          PopupMenuButton<String>(
             icon: const Icon(Icons.playlist_add),
-            tooltip: 'Bulk add',
-            onPressed: () async {
-              final added = await context.push('/bulk-add');
+            tooltip: 'Add several at once',
+            onSelected: (route) async {
+              final added = await context.push(route);
               if (added == true) _loadExpenses();
             },
+            itemBuilder: (context) => const [
+              PopupMenuItem(
+                value: '/bulk-add',
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.content_paste),
+                  title: Text('Paste from a chatbot'),
+                ),
+              ),
+              PopupMenuItem(
+                value: '/import-statement',
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.account_balance_outlined),
+                  title: Text('Import bank statement'),
+                  subtitle: Text('Read on this device'),
+                ),
+              ),
+            ],
           ),
           IconButton(
             icon: Icon(_isAddingViaChatbot ? Icons.list : Icons.chat_bubble_outline),
