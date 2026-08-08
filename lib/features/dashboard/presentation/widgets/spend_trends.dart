@@ -215,21 +215,11 @@ class SpendTrends extends StatelessWidget {
                           // Rounded only at the data end, anchored to the axis.
                           borderRadius: const BorderRadius.vertical(
                               top: Radius.circular(4)),
-                          rodStackItems: [
-                            BarChartRodStackItem(
-                              0,
-                              i < personal.length ? personal[i] : 0,
-                              _personalColour,
-                            ),
-                            BarChartRodStackItem(
-                              i < personal.length ? personal[i] : 0,
-                              totals[i].toDouble(),
-                              _groupColour,
-                              // 2px surface gap between the two fills.
-                              BorderSide(
-                                  color: AppTheme.cardColor, width: 2),
-                            ),
-                          ],
+                          rodStackItems: _stackFor(
+                            i < personal.length ? personal[i] : 0,
+                            totals[i].toDouble(),
+                            maxY,
+                          ),
                           color: Colors.transparent,
                           backDrawRodData: BackgroundBarChartRodData(
                             show: true,
@@ -259,6 +249,30 @@ class SpendTrends extends StatelessWidget {
 
   double _sum(List<double> values) =>
       values.fold(0.0, (a, b) => a + b);
+
+  /// The two fills of one month's bar, with a hairline of surface between them.
+  ///
+  /// fl_chart 1.x stack items carry no border, so the gap is made by starting
+  /// the upper fill slightly above where the lower one ends. The inset is
+  /// derived from the axis so it renders at roughly 2px for the chart's
+  /// height, and it is skipped when either half is zero — a gap at the
+  /// baseline, or above an empty segment, would read as a missing value.
+  List<BarChartRodStackItem> _stackFor(
+      double personal, double total, double maxY) {
+    final group = total - personal;
+    if (personal <= 0) {
+      return [BarChartRodStackItem(0, total, _groupColour)];
+    }
+    if (group <= 0) {
+      return [BarChartRodStackItem(0, personal, _personalColour)];
+    }
+    // 2px against the 200px plot ≈ 1% of the axis.
+    final gap = maxY * 0.01;
+    return [
+      BarChartRodStackItem(0, personal, _personalColour),
+      BarChartRodStackItem(personal + gap, total, _groupColour),
+    ];
+  }
 
   Widget _legendSwatch(String label, Color colour, double amount) {
     return Row(
