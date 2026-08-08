@@ -166,6 +166,14 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: '/import-splitwise',
             builder: (context, state) => const ImportSplitwiseScreen(),
           ),
+          // Same importer pointed at a group that already exists: only the
+          // rows it has not seen get added.
+          GoRoute(
+            path: '/event/:eventId/import',
+            builder: (context, state) => ImportSplitwiseScreen(
+              eventId: state.pathParameters['eventId'],
+            ),
+          ),
           GoRoute(
             path: '/friends',
             pageBuilder: (context, state) => const NoTransitionPage(
