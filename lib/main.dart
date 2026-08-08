@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:pdfrx/pdfrx.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'core/constants/constants.dart';
 import 'app.dart';
@@ -14,6 +15,10 @@ import 'core/utils/url_strategy_stub.dart'
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Statement import opens PDFs through the engine API rather than a viewer
+  // widget, which needs pdfrx wired up before anything asks it for a document.
+  pdfrxFlutterInitialize();
 
   // Load runtime config from .env. Optional: if absent, AppConstants falls back
   // to --dart-define values and then to built-in defaults.

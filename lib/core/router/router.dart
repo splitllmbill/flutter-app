@@ -16,6 +16,7 @@ import '../../features/expenses/presentation/bulk_import_screen.dart';
 import '../../features/expenses/presentation/create_expense_screen.dart';
 import '../../features/expenses/presentation/expense_detail_screen.dart';
 import '../../features/expenses/presentation/share_bill_screen.dart';
+import '../../features/expenses/presentation/statement_import_screen.dart';
 import '../../features/friends/presentation/friends_screen.dart';
 import '../../features/friends/presentation/friend_detail_screen.dart';
 import '../../features/friends/presentation/add_friend_screen.dart';
@@ -213,6 +214,12 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/bulk-add',
             builder: (context, state) => const BulkImportScreen(),
+          ),
+          // A bank statement, read on the device and previewed through the
+          // same bulk import as everything else.
+          GoRoute(
+            path: '/import-statement',
+            builder: (context, state) => const StatementImportScreen(),
           ),
           // Group/friend expenses use the split UI (equal/percentage/custom),
           // which builds the shares + payShares the backend needs. Personal

@@ -40,6 +40,9 @@ dependencies:
   url_launcher: ^6.2.3
   image_picker: ^1.0.7
   file_picker: ^11.0.2
+  # Reads bank-statement PDFs on the device, password and all. MIT-licensed
+  # (PDFium underneath); nothing about statement import talks to a server.
+  pdfrx: ^2.4.7
 
   # Icons
   cupertino_icons: ^1.0.6
