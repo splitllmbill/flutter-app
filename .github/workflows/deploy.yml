@@ -7,7 +7,18 @@ on:
     # Pushing a v* tag cuts a GitHub Release with an installable APK attached
     # (see the release-android job), which the in-app updater points users to.
     tags: ["v*"]
+  # The mobile builds are opt-in — tick them here when you want one. A plain
+  # run with both unticked is just the test job.
   workflow_dispatch:
+    inputs:
+      build_android:
+        description: "Build the Android APK"
+        type: boolean
+        default: true
+      build_ios:
+        description: "Build the iOS app"
+        type: boolean
+        default: true
 
 jobs:
   test:
@@ -27,12 +38,19 @@ jobs:
       - run: flutter analyze --no-fatal-infos
       - run: flutter test
 
-  # Mobile builds validate the android/ and ios/ platform configs on every
-  # change; the Android APK is also uploaded as an installable artifact.
+  # Mobile builds validate the android/ and ios/ platform configs and upload an
+  # installable APK. They run only when asked for from the Actions tab — the
+  # platform folders change rarely, and an iOS build burns macOS runner minutes
+  # at ten times the rate of a Linux one, which is a lot to spend on every PR.
+  # Run them by hand before anything that touches android/ or ios/, and before
+  # cutting a release. (A v* tag still builds and publishes the APK itself —
+  # see release-android.)
+  #
   # Config values baked into these builds come from the same Actions variables
-  # as the web deploy (public in the bundle by design); PR builds from forks
-  # fall back to .env.example.
+  # as the web deploy (public in the bundle by design); runs without those
+  # variables fall back to .env.example.
   build-android:
+    if: github.event_name == 'workflow_dispatch' && inputs.build_android
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -67,6 +85,7 @@ jobs:
           if-no-files-found: error
 
   build-ios:
+    if: github.event_name == 'workflow_dispatch' && inputs.build_ios
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4

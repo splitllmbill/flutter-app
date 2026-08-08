@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'services/auth_service.dart';
+import 'services/account_gate.dart';
 import 'services/api_client.dart';
 
 /// Auth service singleton provider.
@@ -51,13 +52,23 @@ final backendRegistrationProvider = FutureProvider<void>((ref) async {
   final prefs = await SharedPreferences.getInstance();
   final pendingInvite = prefs.getString(pendingInviteCodeKey) ?? '';
 
-  await api.post('/db/login', data: {
+  final res = await api.post('/db/login', data: {
     if (pendingInvite.isNotEmpty) 'inviteCode': pendingInvite,
   });
+
+  // Signing in without a usable invite code yields a pending account rather
+  // than an error. Leave the code cached in that case — nothing consumed it —
+  // and let the 403 on the next real request route them to the gate screen.
+  if (AccountStatus.blocks('${(res.data as Map?)?['status'] ?? ''}')) return;
 
   // Only clear once the backend has accepted it, so a failed attempt can be
   // retried on the next launch.
   await prefs.remove(pendingInviteCodeKey);
+});
+
+/// Reads and clears the gate on an account that cannot use the app yet.
+final accountGateProvider = Provider<AccountGate>((ref) {
+  return AccountGate(ref.watch(apiClientProvider));
 });
 
 /// Fetch user account from backend (including role).
