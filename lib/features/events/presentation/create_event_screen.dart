@@ -64,6 +64,10 @@ class _CreateEventScreenState extends ConsumerState<CreateEventScreen> {
   bool _simplifyDebts = false;
   bool _hasExpenses = false;
   bool _isLoading = false;
+
+  /// True while the friends list is being fetched for the picker. Without it
+  /// the button just sits there, and the second tap fetches it all over again.
+  bool _isLoadingFriends = false;
   bool _isEditing = false;
 
   @override
@@ -143,6 +147,8 @@ class _CreateEventScreenState extends ConsumerState<CreateEventScreen> {
   }
 
   Future<void> _pickFriends() async {
+    if (_isLoadingFriends) return;
+    setState(() => _isLoadingFriends = true);
     List<Map<String, dynamic>> friends;
     try {
       final response = await ref.read(apiClientProvider).get('/db/user/friends');
@@ -152,12 +158,14 @@ class _CreateEventScreenState extends ConsumerState<CreateEventScreen> {
           .toList();
     } catch (_) {
       if (!mounted) return;
+      setState(() => _isLoadingFriends = false);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Could not load your friends')),
       );
       return;
     }
     if (!mounted) return;
+    setState(() => _isLoadingFriends = false);
 
     final selected = await showModalBottomSheet<List<_Member>>(
       context: context,
@@ -448,8 +456,14 @@ class _CreateEventScreenState extends ConsumerState<CreateEventScreen> {
           children: [
             Expanded(
               child: OutlinedButton.icon(
-                onPressed: _pickFriends,
-                icon: const Icon(Icons.group_add_outlined),
+                onPressed: _isLoadingFriends ? null : _pickFriends,
+                icon: _isLoadingFriends
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.group_add_outlined),
                 label: const Text('From friends'),
               ),
             ),

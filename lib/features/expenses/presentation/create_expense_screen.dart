@@ -41,6 +41,11 @@ class _CreateExpenseScreenState extends ConsumerState<CreateExpenseScreen> {
   bool _isEditing = false;
   bool _isScanning = false;
 
+  /// True while the context's members are on their way. The "Paid By" field is
+  /// hidden until they arrive, so without this it appears out of nowhere a
+  /// second after the form does.
+  bool _isLoadingUsers = false;
+
   /// The currency amounts are stored in for this context — the group's, or
   /// the user's default. A rate is only needed when [_currency] differs.
   String _baseCurrency = Currencies.defaultCode;
@@ -161,6 +166,7 @@ class _CreateExpenseScreenState extends ConsumerState<CreateExpenseScreen> {
   }
 
   Future<void> _loadPossibleUsers() async {
+    setState(() => _isLoadingUsers = true);
     try {
       final api = ref.read(apiClientProvider);
       final response =
@@ -173,7 +179,11 @@ class _CreateExpenseScreenState extends ConsumerState<CreateExpenseScreen> {
                 .toList()
             : [];
       });
-    } catch (_) {}
+    } catch (_) {
+      // The field stays hidden; the expense is still creatable without it.
+    } finally {
+      if (mounted) setState(() => _isLoadingUsers = false);
+    }
   }
 
   /// Pick a receipt photo, send it to the vision model, prefill the form.
@@ -422,7 +432,20 @@ class _CreateExpenseScreenState extends ConsumerState<CreateExpenseScreen> {
                         const SizedBox(height: 16),
 
                         // Paid by dropdown (if applicable)
-                        if (_possibleUsers.isNotEmpty) ...[
+                        if (_isLoadingUsers) ...[
+                          const ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: Icon(Icons.person),
+                            title: Text('Paid By'),
+                            subtitle: Text('Loading the members…'),
+                            trailing: SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                        ] else if (_possibleUsers.isNotEmpty) ...[
                           DropdownButtonFormField<String>(
                             value: _selectedPaidBy,
                             decoration: const InputDecoration(

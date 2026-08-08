@@ -18,6 +18,10 @@ class _PersonalExpensesScreenState extends ConsumerState<PersonalExpensesScreen>
   List<ExpenseModel> _expenses = [];
   bool _isLoading = true;
   bool _isAddingViaChatbot = false;
+
+  /// True between sending a message and the model answering. A chat with no
+  /// sign that anything is happening reads as one that swallowed the message.
+  bool _isThinking = false;
   final _chatController = TextEditingController();
   final _scrollController = ScrollController();
   final List<Map<String, dynamic>> _chatMessages = [];
@@ -61,6 +65,7 @@ class _PersonalExpensesScreenState extends ConsumerState<PersonalExpensesScreen>
     setState(() {
       _chatMessages.add({'role': 'user', 'content': message});
       _chatController.clear();
+      _isThinking = true;
     });
 
     try {
@@ -108,6 +113,8 @@ class _PersonalExpensesScreenState extends ConsumerState<PersonalExpensesScreen>
               : 'Sorry, I could not process that. Try again with a clearer description.',
         });
       });
+    } finally {
+      if (mounted) setState(() => _isThinking = false);
     }
   }
 
@@ -256,8 +263,35 @@ class _PersonalExpensesScreenState extends ConsumerState<PersonalExpensesScreen>
               : ListView.builder(
                   controller: _scrollController,
                   padding: const EdgeInsets.symmetric(horizontal: 16),
-                  itemCount: _chatMessages.length,
+                  // One extra row for the "thinking" bubble while we wait.
+                  itemCount: _chatMessages.length + (_isThinking ? 1 : 0),
                   itemBuilder: (context, index) {
+                    if (index == _chatMessages.length) {
+                      return const Align(
+                        alignment: Alignment.centerLeft,
+                        child: Padding(
+                          padding: EdgeInsets.only(bottom: 8, left: 4),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              SizedBox(
+                                width: 14,
+                                height: 14,
+                                child:
+                                    CircularProgressIndicator(strokeWidth: 2),
+                              ),
+                              SizedBox(width: 10),
+                              Text(
+                                'Reading that…',
+                                style: TextStyle(
+                                    color: AppTheme.textSecondary,
+                                    fontSize: 13),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }
                     final msg = _chatMessages[index];
                     final isUser = msg['role'] == 'user';
 
@@ -322,8 +356,15 @@ class _PersonalExpensesScreenState extends ConsumerState<PersonalExpensesScreen>
                   shape: BoxShape.circle,
                 ),
                 child: IconButton(
-                  onPressed: _sendChatMessage,
-                  icon: const Icon(Icons.send, color: Colors.white, size: 20),
+                  onPressed: _isThinking ? null : _sendChatMessage,
+                  icon: _isThinking
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: Colors.white),
+                        )
+                      : const Icon(Icons.send, color: Colors.white, size: 20),
                 ),
               ),
             ],
