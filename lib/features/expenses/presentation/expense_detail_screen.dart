@@ -39,6 +39,11 @@ class _ExpenseDetailScreenState extends ConsumerState<ExpenseDetailScreen> {
     }
   }
 
+  /// Whether anything changed while this screen was open, so the list behind
+  /// it knows to reload. Editing only refreshed this screen; backing out of it
+  /// left the stale row on the list it came from.
+  bool _changed = false;
+
   Future<void> _deleteExpense() async {
     final confirm = await showDialog<bool>(
       context: context,
@@ -77,7 +82,7 @@ class _ExpenseDetailScreenState extends ConsumerState<ExpenseDetailScreen> {
         title: const Text('Expense Details'),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
-          onPressed: () => context.pop(),
+          onPressed: () => context.pop(_changed),
         ),
         actions: [
           IconButton(
@@ -85,6 +90,7 @@ class _ExpenseDetailScreenState extends ConsumerState<ExpenseDetailScreen> {
             onPressed: () async {
               final result = await context.push('/expense/${widget.expenseId}/edit');
               if (result == true) {
+                _changed = true;
                 _loadExpense();
               }
             },
