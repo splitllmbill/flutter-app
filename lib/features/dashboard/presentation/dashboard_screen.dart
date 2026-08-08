@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:fl_chart/fl_chart.dart';
 import '../../../core/providers.dart';
 import '../../../core/utils/app_theme.dart';
+import 'widgets/spend_trends.dart';
 import '../../../core/utils/helpers.dart';
 
 class DashboardScreen extends ConsumerStatefulWidget {
@@ -16,6 +17,7 @@ class DashboardScreen extends ConsumerStatefulWidget {
 class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   Map<String, dynamic>? _summary;
   List<dynamic>? _chartData;
+  Map<String, dynamic>? _trends;
   bool _isLoading = true;
   String _selectedPeriod = 'This Month';
   String? _errorMessage;
@@ -62,9 +64,20 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         'endDate': endDate,
       });
 
+      // Trends deliberately ignore the period filter above: a trend needs a
+      // run of months to be a trend at all, and "This Month" would leave a
+      // single bar with nothing to compare it to.
+      final trendsRes = await apiClient.get(
+        '/db/dashboard/trends',
+        queryParameters: {'months': 6},
+      );
+
       setState(() {
         _summary = summaryRes.data;
         _chartData = chartRes.data is List ? chartRes.data : [];
+        _trends = trendsRes.data is Map
+            ? Map<String, dynamic>.from(trendsRes.data)
+            : null;
         _isLoading = false;
       });
     } catch (e) {
@@ -151,19 +164,29 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         .toDouble();
     final totalOwe =
         (_summary?['total_you_owe'] ?? _summary?['totalOwe'] ?? 0).toDouble();
-    final totalExpense = ((_summary?['personal_expenses'] ?? 0).toDouble() +
-        (_summary?['group_expenses'] ?? 0).toDouble());
+    final personalExpense = (_summary?['personal_expenses'] ?? 0).toDouble();
+    final groupExpense = (_summary?['group_expenses'] ?? 0).toDouble();
+    final totalExpense = personalExpense + groupExpense;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         DashboardSummaryCards(
           totalExpense: totalExpense,
+          personalExpense: personalExpense,
+          groupExpense: groupExpense,
           totalOwed: totalOwed,
           totalOwe: totalOwe,
           currency: _summary?['currency'] as String?,
         ),
         const SizedBox(height: 24),
+
+        // Where the money went, and when. The category pie below answers the
+        // same question for the selected period only.
+        if (_trends != null) ...[
+          SpendTrends(trends: _trends!),
+          const SizedBox(height: 24),
+        ],
 
         // Chart section
         _buildChartSection(),
@@ -336,6 +359,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 /// right of a phone screen.
 class DashboardSummaryCards extends StatelessWidget {
   final double totalExpense;
+  final double personalExpense;
+  final double groupExpense;
   final double totalOwed;
   final double totalOwe;
   final String? currency;
@@ -343,6 +368,8 @@ class DashboardSummaryCards extends StatelessWidget {
   const DashboardSummaryCards({
     super.key,
     required this.totalExpense,
+    this.personalExpense = 0,
+    this.groupExpense = 0,
     required this.totalOwed,
     required this.totalOwe,
     this.currency,
@@ -360,6 +387,10 @@ class DashboardSummaryCards extends StatelessWidget {
         gradient: const LinearGradient(
           colors: [Color(0xFF6C63FF), Color(0xFF4A42D9)],
         ),
+        // The split is the interesting part: one number cannot say whether a
+        // month was your own spending or your share of everyone else's.
+        subtitle: 'Personal ${AppUtils.formatCurrency(personalExpense, currency: currency)}'
+            '  ·  Group ${AppUtils.formatCurrency(groupExpense, currency: currency)}',
       ),
       _SummaryCard(
         key: const ValueKey('summary-card-1'),
@@ -416,6 +447,9 @@ class _SummaryCard extends StatelessWidget {
   final IconData icon;
   final LinearGradient gradient;
 
+  /// Optional second line, for a breakdown the headline number hides.
+  final String? subtitle;
+
   const _SummaryCard({
     super.key,
     required this.title,
@@ -423,6 +457,7 @@ class _SummaryCard extends StatelessWidget {
     this.currency,
     required this.icon,
     required this.gradient,
+    this.subtitle,
   });
 
   @override
@@ -471,6 +506,22 @@ class _SummaryCard extends StatelessWidget {
               ),
             ),
           ),
+          if (subtitle != null) ...[
+            const SizedBox(height: 6),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                subtitle!,
+                maxLines: 1,
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.85),
+                  fontSize: 11,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );

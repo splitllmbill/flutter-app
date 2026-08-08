@@ -18,6 +18,10 @@ class _PersonalExpensesScreenState extends ConsumerState<PersonalExpensesScreen>
   List<ExpenseModel> _expenses = [];
   bool _isLoading = true;
   bool _isAddingViaChatbot = false;
+
+  /// True between sending a message and the model answering. A chat with no
+  /// sign that anything is happening reads as one that swallowed the message.
+  bool _isThinking = false;
   final _chatController = TextEditingController();
   final _scrollController = ScrollController();
   final List<Map<String, dynamic>> _chatMessages = [];
@@ -61,6 +65,7 @@ class _PersonalExpensesScreenState extends ConsumerState<PersonalExpensesScreen>
     setState(() {
       _chatMessages.add({'role': 'user', 'content': message});
       _chatController.clear();
+      _isThinking = true;
     });
 
     try {
@@ -108,6 +113,8 @@ class _PersonalExpensesScreenState extends ConsumerState<PersonalExpensesScreen>
               : 'Sorry, I could not process that. Try again with a clearer description.',
         });
       });
+    } finally {
+      if (mounted) setState(() => _isThinking = false);
     }
   }
 
@@ -117,6 +124,41 @@ class _PersonalExpensesScreenState extends ConsumerState<PersonalExpensesScreen>
       appBar: AppBar(
         title: const Text('Personal Expenses'),
         actions: [
+          PopupMenuButton<String>(
+            icon: const Icon(Icons.playlist_add),
+            tooltip: 'Add several at once',
+            onSelected: (route) async {
+              final added = await context.push(route);
+              if (added == true) _loadExpenses();
+            },
+            itemBuilder: (context) => const [
+              PopupMenuItem(
+                value: '/bulk-add',
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.content_paste),
+                  title: Text('Paste from a chatbot'),
+                ),
+              ),
+              PopupMenuItem(
+                value: '/import-statement',
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.account_balance_outlined),
+                  title: Text('Import bank statement'),
+                  subtitle: Text('Read on this device'),
+                ),
+              ),
+            ],
+          ),
+          IconButton(
+            icon: const Icon(Icons.autorenew),
+            tooltip: 'Subscriptions',
+            onPressed: () async {
+              await context.push('/recurring');
+              if (mounted) _loadExpenses();
+            },
+          ),
           IconButton(
             icon: Icon(_isAddingViaChatbot ? Icons.list : Icons.chat_bubble_outline),
             onPressed: () => setState(() => _isAddingViaChatbot = !_isAddingViaChatbot),
@@ -177,6 +219,13 @@ class _PersonalExpensesScreenState extends ConsumerState<PersonalExpensesScreen>
           return Card(
             margin: const EdgeInsets.only(bottom: 8),
             child: ListTile(
+              // Personal expenses were the only list whose rows went nowhere,
+              // so a typo in one was permanent. The detail screen already has
+              // edit and delete — it just had no way in from here.
+              onTap: () async {
+                await context.push('/expense/${expense.id}');
+                if (mounted) _loadExpenses();
+              },
               leading: CircleAvatar(
                 backgroundColor: AppTheme.primaryColor.withValues(alpha: 0.15),
                 child: const Icon(Icons.receipt, color: AppTheme.primaryColor, size: 20),
@@ -256,8 +305,35 @@ class _PersonalExpensesScreenState extends ConsumerState<PersonalExpensesScreen>
               : ListView.builder(
                   controller: _scrollController,
                   padding: const EdgeInsets.symmetric(horizontal: 16),
-                  itemCount: _chatMessages.length,
+                  // One extra row for the "thinking" bubble while we wait.
+                  itemCount: _chatMessages.length + (_isThinking ? 1 : 0),
                   itemBuilder: (context, index) {
+                    if (index == _chatMessages.length) {
+                      return const Align(
+                        alignment: Alignment.centerLeft,
+                        child: Padding(
+                          padding: EdgeInsets.only(bottom: 8, left: 4),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              SizedBox(
+                                width: 14,
+                                height: 14,
+                                child:
+                                    CircularProgressIndicator(strokeWidth: 2),
+                              ),
+                              SizedBox(width: 10),
+                              Text(
+                                'Reading that…',
+                                style: TextStyle(
+                                    color: AppTheme.textSecondary,
+                                    fontSize: 13),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }
                     final msg = _chatMessages[index];
                     final isUser = msg['role'] == 'user';
 
@@ -322,8 +398,15 @@ class _PersonalExpensesScreenState extends ConsumerState<PersonalExpensesScreen>
                   shape: BoxShape.circle,
                 ),
                 child: IconButton(
-                  onPressed: _sendChatMessage,
-                  icon: const Icon(Icons.send, color: Colors.white, size: 20),
+                  onPressed: _isThinking ? null : _sendChatMessage,
+                  icon: _isThinking
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: Colors.white),
+                        )
+                      : const Icon(Icons.send, color: Colors.white, size: 20),
                 ),
               ),
             ],

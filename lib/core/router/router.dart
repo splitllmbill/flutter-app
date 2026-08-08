@@ -12,13 +12,17 @@ import '../../features/events/presentation/event_detail_screen.dart';
 import '../../features/events/presentation/create_event_screen.dart';
 import '../../features/events/presentation/import_splitwise_screen.dart';
 import '../../features/events/presentation/join_group_screen.dart';
+import '../../features/expenses/presentation/bulk_import_screen.dart';
 import '../../features/expenses/presentation/create_expense_screen.dart';
 import '../../features/expenses/presentation/expense_detail_screen.dart';
 import '../../features/expenses/presentation/share_bill_screen.dart';
+import '../../features/expenses/presentation/statement_import_screen.dart';
 import '../../features/friends/presentation/friends_screen.dart';
 import '../../features/friends/presentation/friend_detail_screen.dart';
 import '../../features/friends/presentation/add_friend_screen.dart';
 import '../../features/personal_expenses/presentation/personal_expenses_screen.dart';
+import '../../features/recurring/presentation/create_recurring_screen.dart';
+import '../../features/recurring/presentation/recurring_screen.dart';
 import '../../features/account/presentation/account_screen.dart';
 import '../../features/legal/presentation/legal_screen.dart';
 import '../../features/settlements/presentation/payment_screen.dart';
@@ -166,6 +170,14 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: '/import-splitwise',
             builder: (context, state) => const ImportSplitwiseScreen(),
           ),
+          // Same importer pointed at a group that already exists: only the
+          // rows it has not seen get added.
+          GoRoute(
+            path: '/event/:eventId/import',
+            builder: (context, state) => ImportSplitwiseScreen(
+              eventId: state.pathParameters['eventId'],
+            ),
+          ),
           GoRoute(
             path: '/friends',
             pageBuilder: (context, state) => const NoTransitionPage(
@@ -200,6 +212,17 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: '/createExpense',
             builder: (context, state) => const CreateExpenseScreen(),
           ),
+          // Many expenses at once, from JSON any chatbot can produce.
+          GoRoute(
+            path: '/bulk-add',
+            builder: (context, state) => const BulkImportScreen(),
+          ),
+          // A bank statement, read on the device and previewed through the
+          // same bulk import as everything else.
+          GoRoute(
+            path: '/import-statement',
+            builder: (context, state) => const StatementImportScreen(),
+          ),
           // Group/friend expenses use the split UI (equal/percentage/custom),
           // which builds the shares + payShares the backend needs. Personal
           // expenses use CreateExpenseScreen via /createExpense above.
@@ -220,6 +243,18 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: '/expense/:expenseId/edit',
             builder: (context, state) => CreateExpenseScreen(
               expenseId: state.pathParameters['expenseId'],
+            ),
+          ),
+          // Subscriptions and anything else that repeats. /new takes an
+          // optional group so it can be reached from inside one.
+          GoRoute(
+            path: '/recurring',
+            builder: (context, state) => const RecurringScreen(),
+          ),
+          GoRoute(
+            path: '/recurring/new',
+            builder: (context, state) => CreateRecurringScreen(
+              eventId: state.uri.queryParameters['eventId'],
             ),
           ),
           GoRoute(

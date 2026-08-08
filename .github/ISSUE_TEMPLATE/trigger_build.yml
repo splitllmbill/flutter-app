@@ -5,7 +5,12 @@ labels: ["build-request"]
 body:
   - type: markdown
     attributes:
-      value: "Submitting this issue will automatically trigger a GitHub Actions workflow to build the Android APK. Once finished, the APK will be available in the workflow run's artifacts."
+      value: |
+        Submitting this issue triggers a GitHub Actions workflow that builds a
+        release APK. When it finishes, a comment here links to the run — the
+        APK is under **Artifacts** and is kept for 7 days.
+
+        Builds run only for people with write access to this repository.
   - type: textarea
     id: reason
     attributes:

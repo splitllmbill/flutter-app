@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -20,13 +21,14 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen>
   Map<String, dynamic>? _event;
   List<ExpenseModel> _expenses = [];
   Map<String, dynamic>? _dues;
+  Map<String, dynamic>? _summary;
   bool _isLoading = true;
   late TabController _tabController;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(length: 3, vsync: this);
     _loadData();
   }
 
@@ -44,6 +46,7 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen>
         api.get('/db/event/${widget.eventId}'),
         api.get('/db/event/${widget.eventId}/expenses'),
         api.get('/db/user/event/${widget.eventId}/dues'),
+        api.get('/db/event/${widget.eventId}/summary'),
       ]);
 
       setState(() {
@@ -53,6 +56,7 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen>
             : (results[1].data['expenses'] ?? []);
         _expenses = expList.map<ExpenseModel>((e) => ExpenseModel.fromJson(e)).toList();
         _dues = results[2].data;
+        _summary = results[3].data;
         _isLoading = false;
       });
     } catch (e) {
@@ -60,35 +64,130 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen>
     }
   }
 
-  Future<void> _deleteEvent() async {
-    final confirm = await showDialog<bool>(
+  Future<void> _deleteEvent({bool force = false}) async {
+    if (!force) {
+      final count = _expenses.length;
+      final confirm = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Delete Event'),
+          content: Text(
+            count == 0
+                ? 'Are you sure you want to delete this event?'
+                : 'Deleting this group also deletes its $count '
+                    'transaction${count == 1 ? '' : 's'}. Are you sure?',
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancel')),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              style: TextButton.styleFrom(foregroundColor: AppTheme.errorColor),
+              child: const Text('Delete'),
+            ),
+          ],
+        ),
+      );
+      if (confirm != true) return;
+    }
+
+    try {
+      await ref.read(apiClientProvider).delete(
+            '/db/event/${widget.eventId}',
+            queryParameters: force ? {'force': 'true'} : null,
+          );
+      if (mounted) context.go('/events');
+    } on DioException catch (e) {
+      // The backend refuses while money is still owed inside the group, and
+      // names who owes whom. Showing that beats "failed to delete" — and if
+      // this is your own group, you can still insist.
+      final detail = e.response?.data is Map ? e.response!.data['detail'] : null;
+      if (e.response?.statusCode == 409 &&
+          detail is Map &&
+          detail['code'] == 'event_has_unsettled_dues') {
+        if (!mounted) return;
+        final anyway = await _confirmUnsettledDelete(
+          Map<String, dynamic>.from(detail),
+        );
+        if (anyway == true) await _deleteEvent(force: true);
+        return;
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              detail is Map
+                  ? '${detail['message'] ?? 'Failed to delete event'}'
+                  : 'Failed to delete event',
+            ),
+          ),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Failed to delete event')),
+        );
+      }
+    }
+  }
+
+  /// Explains what is still outstanding, and offers the override to whoever
+  /// created the group. Deleting anyway destroys the record of who owed whom,
+  /// so the wording says that rather than presenting it as a normal action.
+  Future<bool?> _confirmUnsettledDelete(Map<String, dynamic> detail) {
+    final outstanding = (detail['outstanding'] as List?) ?? const [];
+    final canForce = detail['canForce'] == true;
+
+    return showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Delete Event'),
-        content: const Text('Are you sure you want to delete this event?'),
+        title: const Text('Balances not settled'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('${detail['message'] ?? 'This group still has unsettled balances.'}'),
+            const SizedBox(height: 12),
+            for (final row in outstanding.take(5))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Text(
+                  '${row['debtor']} owes ${row['creditor']} '
+                  '${AppUtils.formatCurrency(
+                    ((row['amount'] as num?) ?? 0).toDouble(),
+                    currency: _event?['currency'] as String?,
+                  )}',
+                  style: const TextStyle(color: AppTheme.textSecondary),
+                ),
+              ),
+            if (outstanding.length > 5)
+              Text('…and ${outstanding.length - 5} more',
+                  style: const TextStyle(color: AppTheme.textSecondary)),
+            if (canForce) ...[
+              const SizedBox(height: 12),
+              const Text(
+                'You created this group, so you can delete it anyway — the '
+                'record of who owed whom goes with it.',
+                style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+              ),
+            ],
+          ],
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: TextButton.styleFrom(foregroundColor: AppTheme.errorColor),
-            child: const Text('Delete'),
-          ),
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(canForce ? 'Cancel' : 'OK')),
+          if (canForce)
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              style: TextButton.styleFrom(foregroundColor: AppTheme.errorColor),
+              child: const Text('Delete anyway'),
+            ),
         ],
       ),
     );
-
-    if (confirm == true) {
-      try {
-        await ref.read(apiClientProvider).delete('/db/event/${widget.eventId}');
-        if (mounted) context.go('/events');
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Failed to delete event')),
-          );
-        }
-      }
-    }
   }
 
   @override
@@ -115,6 +214,30 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen>
               }
             },
           ),
+          // Re-importing a Splitwise export adds only the rows this group
+          // has not seen, so topping up after a trip is safe to repeat.
+          IconButton(
+            icon: const Icon(Icons.file_download_outlined),
+            tooltip: 'Import expenses',
+            onPressed: () async {
+              final result =
+                  await context.push('/event/${widget.eventId}/import');
+              if (result == true) {
+                _loadData();
+              }
+            },
+          ),
+          IconButton(
+            icon: const Icon(Icons.autorenew),
+            tooltip: 'Add a subscription',
+            onPressed: () async {
+              // Group subscriptions split across whoever is in the group when
+              // they charge, so this is the natural place to start one.
+              final added = await context
+                  .push('/recurring/new?eventId=${widget.eventId}');
+              if (added == true) _loadData();
+            },
+          ),
           IconButton(
             icon: const Icon(Icons.delete_outline),
             onPressed: _deleteEvent,
@@ -126,6 +249,7 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen>
           tabs: const [
             Tab(text: 'Expenses'),
             Tab(text: 'Balances'),
+            Tab(text: 'Totals'),
           ],
         ),
       ),
@@ -145,6 +269,7 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen>
               children: [
                 _buildExpensesList(),
                 _buildBalances(),
+                _buildTotals(),
               ],
             ),
     );
@@ -194,6 +319,146 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen>
             ),
           );
         },
+      ),
+    );
+  }
+
+  /// Where the money went, as opposed to who owes whom.
+  ///
+  /// "Paid" is what someone put on the table, "spend" is what the bills
+  /// actually cost them, and "net" is the difference — the Balances tab next
+  /// door answers a different question and a single number would blur them.
+  Widget _buildTotals() {
+    final summary = _summary;
+    if (summary == null) {
+      return const Center(
+        child: Text('Totals unavailable',
+            style: TextStyle(color: AppTheme.textSecondary)),
+      );
+    }
+
+    final currency = '${summary['currency'] ?? ''}';
+    final members = (summary['members'] as List?) ?? const [];
+    final total = (summary['groupTotal'] as num?)?.toDouble() ?? 0;
+    final count = summary['expenseCount'] ?? 0;
+
+    String money(num? v) =>
+        AppUtils.formatCurrency((v ?? 0).toDouble(), currency: currency);
+
+    return RefreshIndicator(
+      onRefresh: _loadData,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                children: [
+                  const Text('Group total',
+                      style: TextStyle(color: AppTheme.textSecondary)),
+                  const SizedBox(height: 6),
+                  Text(
+                    money(total),
+                    style: const TextStyle(
+                        fontSize: 30, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '$count expense${count == 1 ? '' : 's'}',
+                    style: const TextStyle(
+                        fontSize: 12, color: AppTheme.textSecondary),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          const Padding(
+            padding: EdgeInsets.only(left: 4, bottom: 8),
+            child: Text('Per member',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+          ),
+          if (members.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('No members yet',
+                  style: TextStyle(color: AppTheme.textSecondary)),
+            ),
+          for (final member in members)
+            _buildMemberTotal(member, money),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMemberTotal(dynamic member, String Function(num?) money) {
+    final net = (member['net'] as num?)?.toDouble() ?? 0;
+    // Positive means the group still owes them; the sign is the whole point,
+    // so it gets the colour rather than the amount alone.
+    final isOwed = net > 0.005;
+    final isSettled = net.abs() <= 0.005;
+    final netColour = isSettled
+        ? AppTheme.textSecondary
+        : (isOwed ? AppTheme.successColor : AppTheme.errorColor);
+    final settled = (member['settled'] as num?)?.toDouble() ?? 0;
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    member['isYou'] == true
+                        ? '${member['name'] ?? 'Unknown'} (you)'
+                        : '${member['name'] ?? 'Unknown'}',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+                Text(
+                  isSettled
+                      ? 'settled up'
+                      : (isOwed
+                          ? 'is owed ${money(net)}'
+                          : 'owes ${money(-net)}'),
+                  style: TextStyle(color: netColour, fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                _totalCell('Spent', money(member['spend'])),
+                _totalCell('Paid', money(member['paid'])),
+                if (settled.abs() > 0.005)
+                  _totalCell(
+                    settled > 0 ? 'Settled out' : 'Settled in',
+                    money(settled.abs()),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _totalCell(String label, String value) {
+    return Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label,
+              style: const TextStyle(
+                  fontSize: 11, color: AppTheme.textSecondary)),
+          const SizedBox(height: 2),
+          Text(value, style: const TextStyle(fontWeight: FontWeight.w600)),
+        ],
       ),
     );
   }
