@@ -46,6 +46,12 @@ class _ShareBillScreenState extends ConsumerState<ShareBillScreen> {
   bool _isLoading = false;
   bool _isScanning = false;
 
+  /// True until the group's members and currency have arrived. The screen used
+  /// to build immediately with an empty member list and fill it in a moment
+  /// later, which is not just ugly — someone quick could set up a split
+  /// against the wrong set of people.
+  bool _isPreparing = true;
+
   @override
   void initState() {
     super.initState();
@@ -53,10 +59,14 @@ class _ShareBillScreenState extends ConsumerState<ShareBillScreen> {
   }
 
   Future<void> _init() async {
-    await _loadAccount();
-    if (widget.contextType != null && widget.contextId != null) {
-      await _loadContextUsers();
-      await _loadEventCurrency();
+    try {
+      await _loadAccount();
+      if (widget.contextType != null && widget.contextId != null) {
+        await _loadContextUsers();
+        await _loadEventCurrency();
+      }
+    } finally {
+      if (mounted) setState(() => _isPreparing = false);
     }
   }
 
@@ -366,7 +376,9 @@ class _ShareBillScreenState extends ConsumerState<ShareBillScreen> {
           onPressed: () => context.pop(),
         ),
       ),
-      body: SingleChildScrollView(
+      body: _isPreparing
+          ? const _PreparingSplit()
+          : SingleChildScrollView(
         padding: const EdgeInsets.all(20),
         child: Center(
           child: ConstrainedBox(
@@ -583,6 +595,30 @@ class _ShareBillScreenState extends ConsumerState<ShareBillScreen> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Shown while the group's members are on their way. Naming what is being
+/// waited for beats a bare spinner: this screen is unusable without the member
+/// list, and saying so is the difference between "slow" and "broken".
+class _PreparingSplit extends StatelessWidget {
+  const _PreparingSplit();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          CircularProgressIndicator(),
+          SizedBox(height: 12),
+          Text(
+            'Loading the members…',
+            style: TextStyle(color: AppTheme.textSecondary, fontSize: 13),
+          ),
+        ],
       ),
     );
   }
