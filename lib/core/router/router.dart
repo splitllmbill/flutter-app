@@ -19,6 +19,8 @@ import '../../features/friends/presentation/friends_screen.dart';
 import '../../features/friends/presentation/friend_detail_screen.dart';
 import '../../features/friends/presentation/add_friend_screen.dart';
 import '../../features/personal_expenses/presentation/personal_expenses_screen.dart';
+import '../../features/recurring/presentation/create_recurring_screen.dart';
+import '../../features/recurring/presentation/recurring_screen.dart';
 import '../../features/account/presentation/account_screen.dart';
 import '../../features/legal/presentation/legal_screen.dart';
 import '../../features/settlements/presentation/payment_screen.dart';
@@ -220,6 +222,18 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: '/expense/:expenseId/edit',
             builder: (context, state) => CreateExpenseScreen(
               expenseId: state.pathParameters['expenseId'],
+            ),
+          ),
+          // Subscriptions and anything else that repeats. /new takes an
+          // optional group so it can be reached from inside one.
+          GoRoute(
+            path: '/recurring',
+            builder: (context, state) => const RecurringScreen(),
+          ),
+          GoRoute(
+            path: '/recurring/new',
+            builder: (context, state) => CreateRecurringScreen(
+              eventId: state.uri.queryParameters['eventId'],
             ),
           ),
           GoRoute(

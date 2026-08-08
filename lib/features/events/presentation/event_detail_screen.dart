@@ -116,6 +116,17 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen>
             },
           ),
           IconButton(
+            icon: const Icon(Icons.autorenew),
+            tooltip: 'Add a subscription',
+            onPressed: () async {
+              // Group subscriptions split across whoever is in the group when
+              // they charge, so this is the natural place to start one.
+              final added = await context
+                  .push('/recurring/new?eventId=${widget.eventId}');
+              if (added == true) _loadData();
+            },
+          ),
+          IconButton(
             icon: const Icon(Icons.delete_outline),
             onPressed: _deleteEvent,
           ),
