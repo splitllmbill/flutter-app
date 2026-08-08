@@ -1,0 +1,16 @@
+name: Trigger Android Build
+description: Submit this issue to automatically trigger an Android APK build
+title: "[BUILD]: Request for Android APK"
+labels: ["build-request"]
+body:
+  - type: markdown
+    attributes:
+      value: "Submitting this issue will automatically trigger a GitHub Actions workflow to build the Android APK. Once finished, the APK will be available in the workflow run's artifacts."
+  - type: textarea
+    id: reason
+    attributes:
+      label: Reason for build
+      description: Why do you need this build?
+      placeholder: E.g., Testing new features
+    validations:
+      required: false
