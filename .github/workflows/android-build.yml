@@ -12,7 +12,7 @@ on:
           - apk
           - appbundle
   issues:
-    types: [opened]
+    types: [opened, labeled]
 
 jobs:
   build:
