@@ -1,12 +1,15 @@
 name: Build Android APK
 
+# Two ways in: the Actions tab, or opening an issue from the "Trigger Android
+# Build" template. The issue route exists so a build can be asked for from a
+# phone; the run comments the download link back on the issue.
 on:
-  workflow_dispatch: # Allows manual trigger from GitHub UI
+  workflow_dispatch:
     inputs:
       build_type:
-        description: 'Build Type'
+        description: "Build Type"
         required: true
-        default: 'apk'
+        default: "apk"
         type: choice
         options:
           - apk
@@ -14,37 +17,106 @@ on:
   issues:
     types: [opened, labeled]
 
+# An issue created *from the template* fires `opened` and `labeled`, which is
+# two runs for one request. Keying on the issue number and cancelling the older
+# run collapses them into one build.
+concurrency:
+  group: android-build-${{ github.event.issue.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   build:
     name: Build Android
-    # Only run on issues if it has the 'build-request' label, or if it's a manual trigger
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'issues' && contains(github.event.issue.labels.*.name, 'build-request'))
+    # This repo is public, so anyone can open an issue from the template and
+    # the template stamps the label on for them. Runner minutes are ours, so
+    # the issue route is limited to people with write access.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'issues' &&
+       contains(github.event.issue.labels.*.name, 'build-request') &&
+       contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.issue.author_association))
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    env:
+      # Issue-triggered builds don't get to pick; an APK is what you can install.
+      BUILD_TYPE: ${{ inputs.build_type || 'apk' }}
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
       - name: Setup Java
-        uses: actions/setup-java@v3
+        uses: actions/setup-java@v4
         with:
-          distribution: 'zulu'
-          java-version: '17'
+          distribution: temurin
+          java-version: "17"
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          channel: 'stable'
+          # Pinned to the same version as the CI/CD workflow, so a build asked
+          # for here is the build that was tested there.
+          flutter-version: "3.44.0"
+          channel: stable
+          cache: true
+
+      # .env is a bundled pubspec asset. Without this step the build dies with
+      # "No file or variants found for asset: .env". These values are public in
+      # the app bundle by design, which is why they're variables, not secrets.
+      - name: Write .env (repo variables, else template)
+        run: |
+          if [ -n "${{ vars.API_BASE_URL }}" ]; then
+            {
+              echo "API_BASE_URL=${{ vars.API_BASE_URL }}"
+              echo "SUPABASE_URL=${{ vars.SUPABASE_URL }}"
+              echo "SUPABASE_ANON_KEY=${{ vars.SUPABASE_ANON_KEY }}"
+            } > .env
+          else
+            cp .env.example .env
+          fi
 
       - name: Get dependencies
         run: flutter pub get
 
-      - name: Build APK
-        run: flutter build apk --release
+      - name: Build ${{ env.BUILD_TYPE }}
+        # Signed with the debug key unless android/key.properties exists
+        # (see android/key.properties.example); fine for direct installs.
+        run: flutter build "$BUILD_TYPE" --release
+
+      - name: Locate the artifact
+        id: artifact
+        run: |
+          if [ "$BUILD_TYPE" = "appbundle" ]; then
+            echo "path=build/app/outputs/bundle/release/app-release.aab" >> "$GITHUB_OUTPUT"
+            echo "name=splitllm-android-aab" >> "$GITHUB_OUTPUT"
+          else
+            echo "path=build/app/outputs/flutter-apk/app-release.apk" >> "$GITHUB_OUTPUT"
+            echo "name=splitllm-android-apk" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Upload Artifact to GitHub
         uses: actions/upload-artifact@v4
         with:
-          name: release-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          name: ${{ steps.artifact.outputs.name }}
+          path: ${{ steps.artifact.outputs.path }}
           retention-days: 7
+          if-no-files-found: error
+
+      # Whoever asked from an issue never sees the Actions tab, so hand them
+      # the link. Runs on failure too — a silent failed build is what sent us
+      # looking through logs in the first place.
+      - name: Report back on the issue
+        if: always() && github.event_name == 'issues'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          OUTCOME: ${{ job.status }}
+        run: |
+          if [ "$OUTCOME" = "success" ]; then
+            BODY="Build finished. Download it from the **Artifacts** section of [the run]($RUN_URL) (kept for 7 days)."
+          else
+            BODY="Build **$OUTCOME**. Logs are in [the run]($RUN_URL)."
+          fi
+          gh issue comment "${{ github.event.issue.number }}" --body "$BODY"
