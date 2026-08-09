@@ -27,14 +27,20 @@ concurrency:
 jobs:
   build:
     name: Build Android
-    # This repo is public, so anyone can open an issue from the template and
-    # the template stamps the label on for them. Runner minutes are ours, so
-    # the issue route is limited to people with write access.
+    # The label is the whole gate. This repo is private, so opening an issue at
+    # all already requires access — there is no anonymous requester to keep off
+    # our runner minutes.
+    #
+    # It used to also require author_association to be OWNER/MEMBER/COLLABORATOR.
+    # That silently locked out the people it was meant to allow: the payload
+    # only says MEMBER when the author's org membership is *public*, so an org
+    # admin with private membership arrives as NONE and every request was
+    # skipped. Re-adding a permission check means asking the API for the actor's
+    # real permission, not reading author_association.
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'issues' &&
-       contains(github.event.issue.labels.*.name, 'build-request') &&
-       contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.issue.author_association))
+       contains(github.event.issue.labels.*.name, 'build-request'))
     runs-on: ubuntu-latest
     permissions:
       contents: read
