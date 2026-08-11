@@ -44,6 +44,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   bool _showForgotPassword = false;
   String? _errorMessage;
 
+  bool _signupsDisabled = false;
+  String _signupsDisabledMessage = '';
+  bool _checkingSignups = false;
+
   late AnimationController _animController;
   late Animation<double> _fadeAnim;
 
@@ -52,6 +56,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     super.initState();
     _inviteCodeController.text = widget.initialInviteCode;
     _isLogin = !widget.startOnSignUp;
+    if (!_isLogin) {
+      // Delay the check to after the first frame so providers are ready.
+      WidgetsBinding.instance.addPostFrameCallback((_) => _checkSignupAvailability());
+    }
     _animController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 800),
@@ -79,6 +87,47 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     final pendingJoin = prefs.getString(pendingJoinCodeKey) ?? '';
     if (!mounted) return;
     context.go(pendingJoin.isEmpty ? '/home' : '/join/$pendingJoin');
+  }
+
+  Future<void> _checkSignupAvailability() async {
+    if (_checkingSignups) return;
+    setState(() => _checkingSignups = true);
+    try {
+      final api = ref.read(apiClientProvider);
+      final res = await api.get('/db/settings/public');
+      final data = res.data as Map<String, dynamic>;
+      final enabled = data['signupsEnabled'] == true;
+      final maxLimit = data['maxSignupLimit'] ?? 0;
+      final currentCount = data['currentUserCount'] ?? 0;
+
+      if (!enabled) {
+        setState(() {
+          _signupsDisabled = true;
+          _signupsDisabledMessage =
+              'New registrations are currently disabled by the administrator.';
+        });
+      } else if (maxLimit > 0 && currentCount >= maxLimit) {
+        setState(() {
+          _signupsDisabled = true;
+          _signupsDisabledMessage =
+              'The maximum number of registered users has been reached. '
+              'New sign-ups are temporarily disabled.';
+        });
+      } else {
+        setState(() {
+          _signupsDisabled = false;
+          _signupsDisabledMessage = '';
+        });
+      }
+    } catch (_) {
+      // Can't reach the server — allow the form, the backend will enforce.
+      setState(() {
+        _signupsDisabled = false;
+        _signupsDisabledMessage = '';
+      });
+    } finally {
+      if (mounted) setState(() => _checkingSignups = false);
+    }
   }
 
   Future<void> _handleSubmit() async {
@@ -478,8 +527,51 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
               const SizedBox(height: 16),
             ],
 
+            // Signup disabled warning
+            if (!_isLogin && !_showForgotPassword && _signupsDisabled) ...[
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.orange.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.orange.withValues(alpha: 0.4)),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(Icons.block, color: Colors.orange, size: 22),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Signups Disabled',
+                            style: TextStyle(
+                              color: Colors.orange,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 15,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            _signupsDisabledMessage,
+                            style: TextStyle(
+                              color: Colors.orange.withValues(alpha: 0.8),
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+            ],
+
             // Name field (sign up only)
-            if (!_isLogin && !_showForgotPassword) ...[
+            if (!_isLogin && !_showForgotPassword && !_signupsDisabled) ...[
               TextFormField(
                 controller: _nameController,
                 decoration: const InputDecoration(
@@ -590,7 +682,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
             SizedBox(
               height: 50,
               child: ElevatedButton(
-                onPressed: _isLoading ? null : _handleSubmit,
+                onPressed: (_isLoading || (!_isLogin && !_showForgotPassword && _signupsDisabled)) ? null : _handleSubmit,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppTheme.primaryColor,
                   shape: RoundedRectangleBorder(
@@ -690,6 +782,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                         _showForgotPassword = false;
                       } else {
                         _isLogin = !_isLogin;
+                        if (!_isLogin) _checkSignupAvailability();
                       }
                       _errorMessage = null;
                     });

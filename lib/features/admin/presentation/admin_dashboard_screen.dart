@@ -18,12 +18,13 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> wit
   List<dynamic> _users = [];
   List<dynamic> _tree = [];
   List<dynamic> _issues = [];
+  Map<String, dynamic> _settings = {};
   bool _isLoading = true;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 4, vsync: this);
+    _tabController = TabController(length: 5, vsync: this);
     _loadData();
   }
   
@@ -44,12 +45,14 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> wit
       final treeRes = await api.get('/db/admin/users/tree');
       final issuesRes = await api.get('/db/admin/issues');
       final modelsRes = await api.get('/db/admin/models');
+      final settingsRes = await api.get('/db/admin/settings');
 
       setState(() {
         _users = usersRes.data;
         _tree = treeRes.data;
         _issues = issuesRes.data;
         _availableModels = modelsRes.data['availableModels'] ?? [];
+        _settings = Map<String, dynamic>.from(settingsRes.data);
         _isLoading = false;
       });
     } catch (e) {
@@ -114,6 +117,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> wit
             Tab(icon: Icon(Icons.account_tree), text: 'Invite Tree'),
             Tab(icon: Icon(Icons.model_training), text: 'Models'),
             Tab(icon: Icon(Icons.report_problem), text: 'Issues'),
+            Tab(icon: Icon(Icons.settings), text: 'Settings'),
           ],
         ),
       ),
@@ -126,6 +130,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> wit
                 _buildTreeTab(),
                 _buildModelsTab(),
                 _buildIssuesTab(),
+                _buildSettingsTab(),
               ],
             ),
     );
@@ -553,6 +558,257 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> wit
           ),
         );
       },
+    );
+  }
+
+  Future<void> _updateSetting(String key, dynamic value) async {
+    try {
+      await ref.read(apiClientProvider).put('/db/admin/settings', data: {key: value});
+      await _loadData();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Setting updated'), backgroundColor: AppTheme.successColor),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to update setting: ${e.toString().split('Exception:').last.trim()}')),
+      );
+    }
+  }
+
+  Widget _buildSettingsTab() {
+    final llmEnabled = _settings['llmEnabled'] == true;
+    final emailEnabled = _settings['emailEnabled'] == true;
+    final signupsEnabled = _settings['signupsEnabled'] == true;
+    final maxSignupLimit = _settings['maxSignupLimit'] ?? 0;
+    final defaultCurrency = '${_settings['defaultCurrency'] ?? 'INR'}';
+    final emailProvider = '${_settings['emailProvider'] ?? 'zeptomail'}';
+    final appBaseUrl = '${_settings['appBaseUrl'] ?? ''}';
+    final currentUserCount = _settings['currentUserCount'] ?? 0;
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        // ── Feature Toggles ──────────────────────────────────────────
+        _settingsSectionHeader('Feature Toggles'),
+        const SizedBox(height: 8),
+        _buildToggleTile(
+          icon: Icons.smart_toy_outlined,
+          title: 'AI / LLM Features',
+          subtitle: 'Natural language expense parsing and receipt scanning',
+          value: llmEnabled,
+          onChanged: (v) => _updateSetting('llmEnabled', v),
+        ),
+        const SizedBox(height: 8),
+        _buildToggleTile(
+          icon: Icons.email_outlined,
+          title: 'Email Notifications',
+          subtitle: 'Transactional emails (invites, expense alerts, reminders)',
+          value: emailEnabled,
+          onChanged: (v) => _updateSetting('emailEnabled', v),
+        ),
+        const SizedBox(height: 24),
+
+        // ── Signup Control ───────────────────────────────────────────
+        _settingsSectionHeader('Signup Control'),
+        const SizedBox(height: 8),
+        _buildToggleTile(
+          icon: Icons.person_add_outlined,
+          title: 'Allow New Signups',
+          subtitle: signupsEnabled
+              ? 'New users can register with an invite code'
+              : 'Registration is disabled — no new accounts',
+          value: signupsEnabled,
+          onChanged: (v) => _updateSetting('signupsEnabled', v),
+        ),
+        const SizedBox(height: 8),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.group_outlined, size: 20, color: Colors.white.withValues(alpha: 0.7)),
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Text('Max Signup Limit', style: TextStyle(fontWeight: FontWeight.w600)),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  maxSignupLimit > 0
+                      ? '$currentUserCount / $maxSignupLimit users registered'
+                      : '$currentUserCount users registered (no limit)',
+                  style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.5)),
+                ),
+                if (maxSignupLimit > 0 && currentUserCount >= maxSignupLimit)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: AppTheme.errorColor.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: AppTheme.errorColor.withValues(alpha: 0.4)),
+                      ),
+                      child: const Text(
+                        'LIMIT REACHED — signups auto-disabled',
+                        style: TextStyle(color: AppTheme.errorColor, fontSize: 11, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    SizedBox(
+                      width: 120,
+                      child: TextFormField(
+                        initialValue: '$maxSignupLimit',
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          isDense: true,
+                          hintText: '0 = unlimited',
+                          contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        ),
+                        onFieldSubmitted: (v) {
+                          final n = int.tryParse(v) ?? 0;
+                          _updateSetting('maxSignupLimit', n < 0 ? 0 : n);
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text('0 = unlimited', style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.4))),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 24),
+
+        // ── Defaults ─────────────────────────────────────────────────
+        _settingsSectionHeader('Defaults'),
+        const SizedBox(height: 8),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.currency_exchange, size: 20, color: Colors.white.withValues(alpha: 0.7)),
+                    const SizedBox(width: 12),
+                    const Text('Default Currency', style: TextStyle(fontWeight: FontWeight.w600)),
+                    const Spacer(),
+                    DropdownButton<String>(
+                      value: defaultCurrency,
+                      underline: const SizedBox.shrink(),
+                      items: const [
+                        DropdownMenuItem(value: 'INR', child: Text('INR (₹)')),
+                        DropdownMenuItem(value: 'USD', child: Text('USD ($)')),
+                        DropdownMenuItem(value: 'EUR', child: Text('EUR (€)')),
+                        DropdownMenuItem(value: 'GBP', child: Text('GBP (£)')),
+                        DropdownMenuItem(value: 'JPY', child: Text('JPY (¥)')),
+                        DropdownMenuItem(value: 'AUD', child: Text('AUD (A$)')),
+                        DropdownMenuItem(value: 'CAD', child: Text('CAD (C$)')),
+                        DropdownMenuItem(value: 'SGD', child: Text('SGD (S$)')),
+                        DropdownMenuItem(value: 'AED', child: Text('AED (د.إ)')),
+                        DropdownMenuItem(value: 'THB', child: Text('THB (฿)')),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) _updateSetting('defaultCurrency', v);
+                      },
+                    ),
+                  ],
+                ),
+                const Divider(height: 24),
+                Row(
+                  children: [
+                    Icon(Icons.mail_outline, size: 20, color: Colors.white.withValues(alpha: 0.7)),
+                    const SizedBox(width: 12),
+                    const Text('Email Provider', style: TextStyle(fontWeight: FontWeight.w600)),
+                    const Spacer(),
+                    DropdownButton<String>(
+                      value: emailProvider,
+                      underline: const SizedBox.shrink(),
+                      items: const [
+                        DropdownMenuItem(value: 'zeptomail', child: Text('ZeptoMail')),
+                        DropdownMenuItem(value: 'zohomail', child: Text('Zoho Mail (SMTP)')),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) _updateSetting('emailProvider', v);
+                      },
+                    ),
+                  ],
+                ),
+                const Divider(height: 24),
+                Row(
+                  children: [
+                    Icon(Icons.link, size: 20, color: Colors.white.withValues(alpha: 0.7)),
+                    const SizedBox(width: 12),
+                    const Text('App Base URL', style: TextStyle(fontWeight: FontWeight.w600)),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                TextFormField(
+                  initialValue: appBaseUrl,
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    hintText: 'https://splitllm.com',
+                    contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  ),
+                  onFieldSubmitted: (v) {
+                    if (v.trim().isNotEmpty) _updateSetting('appBaseUrl', v.trim());
+                  },
+                ),
+                const SizedBox(height: 4),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Used in email links and invite URLs',
+                    style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.4)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _settingsSectionHeader(String title) {
+    return Text(
+      title,
+      style: TextStyle(
+        fontSize: 13,
+        fontWeight: FontWeight.bold,
+        color: Colors.white.withValues(alpha: 0.5),
+        letterSpacing: 0.8,
+      ),
+    );
+  }
+
+  Widget _buildToggleTile({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+  }) {
+    return Card(
+      child: SwitchListTile(
+        secondary: Icon(icon, color: value ? AppTheme.primaryColor : Colors.white.withValues(alpha: 0.4)),
+        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+        subtitle: Text(subtitle, style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.5))),
+        value: value,
+        activeColor: AppTheme.primaryColor,
+        onChanged: onChanged,
+      ),
     );
   }
 }
