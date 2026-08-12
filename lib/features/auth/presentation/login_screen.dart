@@ -699,8 +699,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
 
           // Forgot password link & OTP toggle
             if (_isLogin && !_showForgotPassword) ...[
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   TextButton(
                     onPressed: () {
