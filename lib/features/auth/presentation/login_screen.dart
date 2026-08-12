@@ -695,8 +695,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                 ),
               ],
             ],
+          ],
 
-            // Forgot password link & OTP toggle
+          // Forgot password link & OTP toggle
             if (_isLogin && !_showForgotPassword) ...[
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
