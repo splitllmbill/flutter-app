@@ -73,6 +73,23 @@ class AuthService {
     );
   }
 
+  /// Send an OTP code to the user's email for passwordless login.
+  Future<void> signInWithOtp(String email) async {
+    await _supabase.auth.signInWithOtp(
+      email: email,
+      emailRedirectTo: kIsWeb ? null : '$_mobileScheme://login-callback',
+    );
+  }
+
+  /// Verify the OTP sent to the user's email.
+  Future<AuthResponse> verifyOtp(String email, String token) async {
+    return await _supabase.auth.verifyOTP(
+      email: email,
+      token: token,
+      type: OtpType.magiclink, // Standard magiclink/OTP generated for email
+    );
+  }
+
   /// Sign up with email and password.
   Future<AuthResponse> signUpWithEmail({
     required String email,

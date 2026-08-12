@@ -33,11 +33,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   final _nameController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
   final _inviteCodeController = TextEditingController();
+  final _otpController = TextEditingController();
 
   // Feature flag: Google sign-in UI is built but disabled for now.
   static const bool _enableGoogleSignIn = false;
 
   bool _isLogin = true;
+  bool _isOtpMode = false;
+  bool _otpSent = false;
   bool _isLoading = false;
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
@@ -75,6 +78,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     _nameController.dispose();
     _confirmPasswordController.dispose();
     _inviteCodeController.dispose();
+    _otpController.dispose();
     _animController.dispose();
     super.dispose();
   }
@@ -130,6 +134,34 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     }
   }
 
+
+  Future<void> _handlePostLogin(dynamic apiClient) async {
+    final authService = ref.read(authServiceProvider);
+    final prefs = await SharedPreferences.getInstance();
+    final pendingInvite = prefs.getString('pendingInviteCode') ?? '';
+    try {
+      final res = await apiClient.post('/db/login', data: {
+        'email': _emailController.text.trim(),
+        if (pendingInvite.isNotEmpty) 'inviteCode': pendingInvite,
+      });
+      if (AccountStatus.blocks('${(res.data as Map?)?['status'] ?? ''}')) {
+        if (mounted) context.go('/complete-signup');
+        return;
+      }
+      await prefs.remove('pendingInviteCode');
+    } on DioException catch (e) {
+      final detail = e.response?.data is Map ? '${e.response?.data['detail']}' : '';
+      if (e.response?.statusCode == 400 && detail.toLowerCase().contains('invite')) {
+        await authService.signOut();
+        setState(() => _errorMessage = detail);
+        return;
+      }
+    }
+    if (mounted) {
+      await _goAfterAuth();
+    }
+  }
+
   Future<void> _handleSubmit() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -153,47 +185,31 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           );
           setState(() => _showForgotPassword = false);
         }
+      } else if (_isOtpMode) {
+        if (!_otpSent) {
+          await authService.signInWithOtp(_emailController.text.trim());
+          if (mounted) {
+            setState(() {
+              _otpSent = true;
+              _errorMessage = null;
+            });
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Verification code sent! Check your email.'),
+                backgroundColor: AppTheme.successColor,
+              ),
+            );
+          }
+        } else {
+          await authService.verifyOtp(_emailController.text.trim(), _otpController.text.trim());
+          if (mounted) await _handlePostLogin(apiClient);
+        }
       } else if (_isLogin) {
         await authService.signInWithEmail(
           email: _emailController.text.trim(),
           password: _passwordController.text,
         );
-
-        // Register with backend. Replay a pending invite code (from a signup
-        // whose backend call couldn't run yet) so the account is created now.
-        final prefs = await SharedPreferences.getInstance();
-        final pendingInvite = prefs.getString('pendingInviteCode') ?? '';
-        try {
-          // No password: Supabase already authenticated us and the backend
-          // stores no copy, so sending one would leak it for nothing.
-          final res = await apiClient.post('/db/login', data: {
-            'email': _emailController.text.trim(),
-            if (pendingInvite.isNotEmpty) 'inviteCode': pendingInvite,
-          });
-          // Signing up without a code is no longer refused — it returns a
-          // pending account instead. The sign-in itself was fine, so ejecting
-          // them would strand them with no way to supply the code they need;
-          // the gate screen takes it, or explains that no code will help.
-          if (AccountStatus.blocks('${(res.data as Map?)?['status'] ?? ''}')) {
-            if (mounted) context.go('/complete-signup');
-            return;
-          }
-          await prefs.remove('pendingInviteCode');
-        } on DioException catch (e) {
-          final detail =
-              e.response?.data is Map ? '${e.response?.data['detail']}' : '';
-          if (e.response?.statusCode == 400 && detail.toLowerCase().contains('invite')) {
-            // A code that was supplied and rejected is a typo worth reporting.
-            await authService.signOut();
-            setState(() => _errorMessage = detail);
-            return;
-          }
-          // Otherwise the backend call is best-effort; continue.
-        }
-
-        if (mounted) {
-          await _goAfterAuth();
-        }
+        if (mounted) await _handlePostLogin(apiClient);
       } else {
         if (_passwordController.text != _confirmPasswordController.text) {
           setState(() => _errorMessage = 'Passwords do not match');
@@ -609,11 +625,26 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
               },
             ),
 
-            // Password fields (not for forgot password)
+            // Password fields or OTP field (not for forgot password)
             if (!_showForgotPassword) ...[
               const SizedBox(height: 16),
-              TextFormField(
-                controller: _passwordController,
+              if (_isOtpMode && _otpSent) ...[
+                TextFormField(
+                  controller: _otpController,
+                  decoration: const InputDecoration(
+                    labelText: '6-digit Code',
+                    prefixIcon: Icon(Icons.password),
+                  ),
+                  keyboardType: TextInputType.number,
+                  validator: (v) {
+                    if (v == null || v.isEmpty) return 'Code is required';
+                    if (v.length != 6) return 'Enter the 6-digit code';
+                    return null;
+                  },
+                ),
+              ] else if (!_isOtpMode) ...[
+                TextFormField(
+                  controller: _passwordController,
                 obscureText: _obscurePassword,
                 decoration: InputDecoration(
                   labelText: 'Password',
@@ -665,14 +696,28 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
               ],
             ],
 
-            // Forgot password link
+            // Forgot password link & OTP toggle
             if (_isLogin && !_showForgotPassword) ...[
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  onPressed: () => setState(() => _showForgotPassword = true),
-                  child: const Text('Forgot Password?'),
-                ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  TextButton(
+                    onPressed: () {
+                      setState(() {
+                        _isOtpMode = !_isOtpMode;
+                        _otpSent = false;
+                        _errorMessage = null;
+                        _otpController.clear();
+                      });
+                    },
+                    child: Text(_isOtpMode ? 'Use Password Instead' : 'Sign in with Code'),
+                  ),
+                  if (!_isOtpMode)
+                    TextButton(
+                      onPressed: () => setState(() => _showForgotPassword = true),
+                      child: const Text('Forgot Password?'),
+                    ),
+                ],
               ),
             ],
 
@@ -701,9 +746,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                     : Text(
                         _showForgotPassword
                             ? 'Send Reset Link'
-                            : _isLogin
-                                ? 'Sign In'
-                                : 'Create Account',
+                            : _isOtpMode
+                                ? (_otpSent ? 'Verify Code' : 'Send Code')
+                                : _isLogin
+                                    ? 'Sign In'
+                                    : 'Create Account',
                         style: const TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w600,
@@ -782,6 +829,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                         _showForgotPassword = false;
                       } else {
                         _isLogin = !_isLogin;
+                        _isOtpMode = false;
                         if (!_isLogin) _checkSignupAvailability();
                       }
                       _errorMessage = null;
