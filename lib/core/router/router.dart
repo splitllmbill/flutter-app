@@ -6,6 +6,8 @@ import '../widgets/shell_screen.dart';
 import '../../features/landing/presentation/landing_screen.dart';
 import '../../features/auth/presentation/complete_signup_screen.dart';
 import '../../features/auth/presentation/login_screen.dart';
+import '../../features/auth/presentation/device_approval_screen.dart';
+import '../../features/auth/presentation/device_login_screen.dart';
 import '../../features/dashboard/presentation/dashboard_screen.dart';
 import '../../features/events/presentation/events_screen.dart';
 import '../../features/events/presentation/event_detail_screen.dart';
@@ -55,9 +57,12 @@ final routerProvider = Provider<GoRouter>((ref) {
           state.matchedLocation.startsWith('/i/');
       // Signed in but the account is gated: this is the only place to fix it.
       final isCompletingSignup = state.matchedLocation == '/complete-signup';
+      final isDeviceAuth = state.matchedLocation == '/device-login' ||
+          state.matchedLocation == '/device' ||
+          state.matchedLocation.startsWith('/device-login/');
 
       // Allow payment, legal and invite pages without auth
-      if (isPayment || isLegal || isInvite) return null;
+      if (isPayment || isLegal || isInvite || isDeviceAuth) return null;
       if (isCompletingSignup) return isAuthenticated ? null : '/';
 
       if (!isAuthenticated && !isLoggingIn && !isLanding) {
@@ -90,6 +95,21 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => LoginScreen(
           initialInviteCode: state.uri.queryParameters['invite'] ?? '',
           startOnSignUp: state.uri.queryParameters['mode'] == 'signup',
+        ),
+      ),
+
+      GoRoute(
+        path: '/device-login',
+        builder: (context, state) => const DeviceLoginScreen(),
+      ),
+      GoRoute(
+        path: '/device',
+        builder: (context, state) => const DeviceCodeEntryScreen(),
+      ),
+      GoRoute(
+        path: '/device-login/:code',
+        builder: (context, state) => DeviceApprovalScreen(
+          deviceCode: state.pathParameters['code'] ?? '',
         ),
       ),
 
@@ -216,6 +236,12 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/bulk-add',
             builder: (context, state) => const BulkImportScreen(),
+          ),
+          GoRoute(
+            path: '/event/:eventId/bulk-add',
+            builder: (context, state) => BulkImportScreen(
+              eventId: state.pathParameters['eventId'],
+            ),
           ),
           // A bank statement, read on the device and previewed through the
           // same bulk import as everything else.

@@ -25,8 +25,14 @@ class BulkImportScreen extends ConsumerStatefulWidget {
 
   /// Where those rows came from, for the heading.
   final String? sourceLabel;
+  final String? eventId;
 
-  const BulkImportScreen({super.key, this.initialRows, this.sourceLabel});
+  const BulkImportScreen({
+    super.key,
+    this.initialRows,
+    this.sourceLabel,
+    this.eventId,
+  });
 
   @override
   ConsumerState<BulkImportScreen> createState() => _BulkImportScreenState();
@@ -62,7 +68,12 @@ class _BulkImportScreenState extends ConsumerState<BulkImportScreen> {
   Future<void> _loadPrompt() async {
     try {
       final response =
-          await ref.read(apiClientProvider).get('/db/expense/bulk/prompt');
+          await ref.read(apiClientProvider).get(
+                '/db/expense/bulk/prompt',
+                queryParameters: widget.eventId == null
+                    ? null
+                    : {'eventId': widget.eventId},
+              );
       if (!mounted) return;
       setState(() => _prompt = '${response.data['prompt'] ?? ''}');
     } catch (_) {
@@ -78,7 +89,10 @@ class _BulkImportScreenState extends ConsumerState<BulkImportScreen> {
     try {
       final response = await ref
           .read(apiClientProvider)
-          .post('/db/expense/bulk/preview', data: {'payload': payload});
+          .post('/db/expense/bulk/preview', data: {
+        'payload': payload,
+        if (widget.eventId != null) 'eventId': widget.eventId,
+      });
       if (!mounted) return;
       final preview = Map<String, dynamic>.from(response.data);
       setState(() {
@@ -108,7 +122,10 @@ class _BulkImportScreenState extends ConsumerState<BulkImportScreen> {
     try {
       final response = await ref
           .read(apiClientProvider)
-          .post('/db/expense/bulk', data: {'payload': payload});
+          .post('/db/expense/bulk', data: {
+        'payload': payload,
+        if (widget.eventId != null) 'eventId': widget.eventId,
+      });
       if (!mounted) return;
       final data = Map<String, dynamic>.from(response.data);
       final imported = data['imported'] ?? 0;
@@ -143,7 +160,11 @@ class _BulkImportScreenState extends ConsumerState<BulkImportScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(_isPreParsed ? 'Review expenses' : 'Bulk add expenses'),
+        title: Text(_isPreParsed
+            ? 'Review expenses'
+            : widget.eventId == null
+                ? 'Bulk add expenses'
+                : 'Add event expenses with AI'),
       ),
       body: SafeArea(
         child: ListView(

@@ -77,6 +77,7 @@ class AuthService {
   Future<void> signInWithOtp(String email) async {
     await _supabase.auth.signInWithOtp(
       email: email,
+      shouldCreateUser: false,
       emailRedirectTo: kIsWeb ? null : '$_mobileScheme://login-callback',
     );
   }
@@ -86,7 +87,15 @@ class AuthService {
     return await _supabase.auth.verifyOTP(
       email: email,
       token: token,
-      type: OtpType.magiclink, // Standard magiclink/OTP generated for email
+      type: OtpType.email,
+    );
+  }
+
+  /// Exchange the one-time token released by an approved device-code flow.
+  Future<AuthResponse> verifyDeviceToken(String tokenHash) async {
+    return _supabase.auth.verifyOTP(
+      tokenHash: tokenHash,
+      type: OtpType.email,
     );
   }
 
@@ -100,6 +109,9 @@ class AuthService {
       email: email,
       password: password,
       data: displayName != null ? {'full_name': displayName} : null,
+      emailRedirectTo: kIsWeb
+          ? '${Uri.base.origin}/login'
+          : '$_mobileScheme://login-callback',
     );
   }
 

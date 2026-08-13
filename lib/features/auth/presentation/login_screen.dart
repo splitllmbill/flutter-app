@@ -41,6 +41,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   bool _isLogin = true;
   bool _isOtpMode = false;
   bool _otpSent = false;
+  bool _awaitingEmailConfirmation = false;
   bool _isLoading = false;
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
@@ -174,7 +175,27 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       final authService = ref.read(authServiceProvider);
       final apiClient = ref.read(apiClientProvider);
 
-      if (_showForgotPassword) {
+      if (_awaitingEmailConfirmation) {
+        // The confirmation link may have been opened on another device. It
+        // verifies the account server-side but cannot place a browser session
+        // back on this device, so explicitly retry the saved credentials here.
+        await authService.signInWithEmail(
+          email: _emailController.text.trim(),
+          password: _passwordController.text,
+        );
+        final prefs = await SharedPreferences.getInstance();
+        final response = await apiClient.post('/db/signup', data: {
+          'email': _emailController.text.trim(),
+          'name': _nameController.text.trim(),
+          'inviteCode': _inviteCodeController.text.trim(),
+        });
+        if (AccountStatus.blocks('${(response.data as Map?)?['status'] ?? ''}')) {
+          if (mounted) context.go('/complete-signup');
+          return;
+        }
+        await prefs.remove('pendingInviteCode');
+        if (mounted) await _goAfterAuth();
+      } else if (_showForgotPassword) {
         await authService.sendPasswordResetEmail(_emailController.text.trim());
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -233,13 +254,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         if (res.session == null) {
           if (mounted) {
             setState(() {
-              _isLogin = true;
+              _awaitingEmailConfirmation = true;
               _errorMessage = null;
             });
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(
                 content: Text(
-                    'Check your email to confirm your account, then sign in.'),
+                    'Open the confirmation link anywhere, then return here and tap Continue.'),
                 backgroundColor: AppTheme.successColor,
               ),
             );
@@ -492,6 +513,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
             Text(
               _showForgotPassword
                   ? 'Reset Password'
+                  : _awaitingEmailConfirmation
+                      ? 'Confirm your email'
                   : _isLogin
                       ? 'Welcome Back'
                       : 'Create Account',
@@ -505,6 +528,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
             Text(
               _showForgotPassword
                   ? 'Enter your email to receive a reset link'
+                  : _awaitingEmailConfirmation
+                      ? 'After opening the email link—even on another device—return here to continue.'
                   : _isLogin
                       ? 'Sign in to continue'
                       : 'Sign up to get started',
@@ -723,6 +748,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
               ),
             ],
 
+            if (_isLogin && !_showForgotPassword) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: _isLoading ? null : () => context.push('/device-login'),
+                icon: const Icon(Icons.qr_code_2),
+                label: const Text('Sign in with QR or device code'),
+              ),
+            ],
+
             const SizedBox(height: 24),
 
             // Submit button
@@ -748,6 +782,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                     : Text(
                         _showForgotPassword
                             ? 'Send Reset Link'
+                            : _awaitingEmailConfirmation
+                                ? 'Continue after confirmation'
                             : _isOtpMode
                                 ? (_otpSent ? 'Verify Code' : 'Send Code')
                                 : _isLogin
@@ -832,6 +868,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                       } else {
                         _isLogin = !_isLogin;
                         _isOtpMode = false;
+                        _awaitingEmailConfirmation = false;
                         if (!_isLogin) _checkSignupAvailability();
                       }
                       _errorMessage = null;

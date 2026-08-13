@@ -214,18 +214,35 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen>
               }
             },
           ),
-          // Re-importing a Splitwise export adds only the rows this group
-          // has not seen, so topping up after a trip is safe to repeat.
-          IconButton(
+          PopupMenuButton<String>(
             icon: const Icon(Icons.file_download_outlined),
             tooltip: 'Import expenses',
-            onPressed: () async {
-              final result =
-                  await context.push('/event/${widget.eventId}/import');
-              if (result == true) {
-                _loadData();
-              }
+            onSelected: (source) async {
+              final route = source == 'ai'
+                  ? '/event/${widget.eventId}/bulk-add'
+                  : '/event/${widget.eventId}/import';
+              final result = await context.push(route);
+              if (result == true) _loadData();
             },
+            itemBuilder: (_) => const [
+              PopupMenuItem(
+                value: 'ai',
+                child: ListTile(
+                  leading: Icon(Icons.auto_awesome_outlined),
+                  title: Text('AI/chatbot JSON'),
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+              // Re-importing adds only rows this group has not already seen.
+              PopupMenuItem(
+                value: 'splitwise',
+                child: ListTile(
+                  leading: Icon(Icons.table_view_outlined),
+                  title: Text('Splitwise export'),
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+            ],
           ),
           IconButton(
             icon: const Icon(Icons.autorenew),
