@@ -95,8 +95,7 @@ class _CreateExpenseScreenState extends ConsumerState<CreateExpenseScreen> {
         final response = await api.get('/db/event/${widget.contextId}');
         if (mounted) {
           setState(() {
-            _baseCurrency =
-                response.data['currency'] ?? Currencies.defaultCode;
+            _baseCurrency = response.data['currency'] ?? Currencies.defaultCode;
             _currency = _baseCurrency;
           });
         }
@@ -140,12 +139,32 @@ class _CreateExpenseScreenState extends ConsumerState<CreateExpenseScreen> {
       final api = ref.read(apiClientProvider);
       final response = await api.get('/db/expense/${widget.expenseId}');
       final data = response.data;
+      final payShares =
+          data['payShares'] is List ? data['payShares'] as List : const [];
+      final expenseUsers = <Map<String, dynamic>>[];
+      for (final participant in [data['shares'], payShares]) {
+        if (participant is! List) continue;
+        for (final user in participant) {
+          if (user is! Map) continue;
+          final mapped = Map<String, dynamic>.from(user);
+          final id = mapped['userId']?.toString() ?? mapped['id']?.toString();
+          if (id != null &&
+              !expenseUsers.any((existing) =>
+                  (existing['userId'] ?? existing['id'])?.toString() == id)) {
+            expenseUsers.add({...mapped, 'id': id});
+          }
+        }
+      }
+      final eventId = data['eventId']?.toString();
       setState(() {
         _titleController.text = data['expenseName'] ?? data['title'] ?? '';
         _amountController.text = (data['amount'] ?? '').toString();
         _descriptionController.text = data['description'] ?? '';
         _selectedCategory = data['category'] ?? 'General';
-        _selectedPaidBy = data['paidBy'] ?? data['paid_by'];
+        _selectedPaidBy = payShares.isNotEmpty && payShares.first is Map
+            ? (payShares.first as Map)['userId']?.toString()
+            : data['paidBy']?.toString() ?? data['paid_by']?.toString();
+        _possibleUsers = expenseUsers;
         _currency = data['currency'] ?? Currencies.defaultCode;
         _baseCurrency = data['baseCurrency'] ?? _currency;
         if (data['fxRate'] != null) {
@@ -160,17 +179,25 @@ class _CreateExpenseScreenState extends ConsumerState<CreateExpenseScreen> {
         }
         _isLoading = false;
       });
+      // Event details give us every member, so an editor can correct the
+      // payer even if that person did not have a share in the original bill.
+      if (eventId != null && eventId.isNotEmpty && eventId != 'None') {
+        await _loadPossibleUsers(contextType: 'event', contextId: eventId);
+      }
     } catch (e) {
       setState(() => _isLoading = false);
     }
   }
 
-  Future<void> _loadPossibleUsers() async {
+  Future<void> _loadPossibleUsers(
+      {String? contextType, String? contextId}) async {
     setState(() => _isLoadingUsers = true);
     try {
       final api = ref.read(apiClientProvider);
-      final response =
-          await api.get('/db/${widget.type}/${widget.contextId}/users');
+      final type = contextType ?? widget.type;
+      final id = contextId ?? widget.contextId;
+      if (type == null || id == null) return;
+      final response = await api.get('/db/$type/$id/users');
       final data = response.data;
       setState(() {
         _possibleUsers = data is List
@@ -220,7 +247,9 @@ class _CreateExpenseScreenState extends ConsumerState<CreateExpenseScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(friendlyError(e, fallback: 'Could not read receipt.'))),
+          SnackBar(
+              content:
+                  Text(friendlyError(e, fallback: 'Could not read receipt.'))),
         );
       }
     } finally {
@@ -244,6 +273,20 @@ class _CreateExpenseScreenState extends ConsumerState<CreateExpenseScreen> {
     return mapping[scanned] ?? 'General';
   }
 
+  DateTime get _paymentDate => DateTime.tryParse(_date ?? '') ?? DateTime.now();
+
+  Future<void> _pickPaymentDate() async {
+    final selected = await showDatePicker(
+      context: context,
+      initialDate: _paymentDate,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+    );
+    if (selected != null && mounted) {
+      setState(() => _date = selected.toIso8601String());
+    }
+  }
+
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -260,6 +303,13 @@ class _CreateExpenseScreenState extends ConsumerState<CreateExpenseScreen> {
             double.tryParse(_fxRateController.text.trim()) != null)
           'fxRate': double.parse(_fxRateController.text.trim()),
         if (_selectedPaidBy != null) 'paidBy': _selectedPaidBy,
+        if (_selectedPaidBy != null)
+          'payShares': [
+            {
+              'userId': _selectedPaidBy,
+              'amount': double.parse(_amountController.text.trim()),
+            }
+          ],
         if (widget.type == 'event') 'eventId': widget.contextId,
         if (widget.type == 'friend') 'friendId': widget.contextId,
         'date': _date ?? DateTime.now().toIso8601String(),
@@ -387,8 +437,7 @@ class _CreateExpenseScreenState extends ConsumerState<CreateExpenseScreen> {
                                 items: Currencies.all
                                     .map((c) => DropdownMenuItem(
                                           value: c.code,
-                                          child:
-                                              Text('${c.symbol} ${c.code}'),
+                                          child: Text('${c.symbol} ${c.code}'),
                                         ))
                                     .toList(),
                                 onChanged: (v) {
@@ -407,8 +456,8 @@ class _CreateExpenseScreenState extends ConsumerState<CreateExpenseScreen> {
                             currency: _currency,
                             baseCurrency: _baseCurrency,
                             hasKnownRate: _hasKnownRate,
-                            amount: double.tryParse(
-                                _amountController.text.trim()),
+                            amount:
+                                double.tryParse(_amountController.text.trim()),
                             onChanged: () => setState(() {}),
                           ),
                         ],
@@ -428,6 +477,20 @@ class _CreateExpenseScreenState extends ConsumerState<CreateExpenseScreen> {
                               .toList(),
                           onChanged: (v) => setState(
                               () => _selectedCategory = v ?? 'General'),
+                        ),
+                        const SizedBox(height: 16),
+
+                        OutlinedButton.icon(
+                          onPressed: _pickPaymentDate,
+                          icon: const Icon(Icons.calendar_today_outlined),
+                          label: Text(
+                            'Payment date: ${MaterialLocalizations.of(context).formatMediumDate(_paymentDate)}',
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            alignment: Alignment.centerLeft,
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 16, vertical: 14),
+                          ),
                         ),
                         const SizedBox(height: 16),
 
