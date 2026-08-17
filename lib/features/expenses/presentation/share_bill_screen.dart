@@ -694,7 +694,24 @@ class _ShareBillScreenState extends ConsumerState<ShareBillScreen> {
                           const Text(
                               'Choose the members included in this expense.',
                               style: TextStyle(color: AppTheme.textSecondary)),
-                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              TextButton(
+                                onPressed: () => setState(() {
+                                  _equalSplitUserIds
+                                    ..clear()
+                                    ..addAll(_users.map(_idOf));
+                                }),
+                                child: const Text('Select all'),
+                              ),
+                              TextButton(
+                                onPressed: _equalSplitUserIds.isEmpty
+                                    ? null
+                                    : () => setState(_equalSplitUserIds.clear),
+                                child: const Text('Clear'),
+                              ),
+                            ],
+                          ),
                           ..._users.map((user) {
                             final userId = _idOf(user);
                             return CheckboxListTile(
@@ -724,14 +741,14 @@ class _ShareBillScreenState extends ConsumerState<ShareBillScreen> {
                             ),
                         ],
 
-                        // Members display
-                        if (_users.isNotEmpty) ...[
-                          Text(
-                              _splitType == 'equal' &&
-                                      widget.contextType == 'event'
-                                  ? 'All event members'
-                                  : 'Members',
-                              style: const TextStyle(
+                        // The equal-event checklist above is already the full
+                        // member list, so don't repeat it as non-interactive
+                        // cards below.
+                        if (_users.isNotEmpty &&
+                            !(_splitType == 'equal' &&
+                                widget.contextType == 'event')) ...[
+                          const Text('Members',
+                              style: TextStyle(
                                   fontSize: 16, fontWeight: FontWeight.w600)),
                           const SizedBox(height: 8),
                           ..._users.map((user) {
