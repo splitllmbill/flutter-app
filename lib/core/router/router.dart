@@ -266,6 +266,14 @@ final routerProvider = Provider<GoRouter>((ref) {
             ),
           ),
           GoRoute(
+            path: '/expense/:expenseId/edit-shared/:eventId',
+            builder: (context, state) => ShareBillScreen(
+              contextType: 'event',
+              contextId: state.pathParameters['eventId'],
+              expenseId: state.pathParameters['expenseId'],
+            ),
+          ),
+          GoRoute(
             path: '/expense/:expenseId/edit',
             builder: (context, state) => CreateExpenseScreen(
               expenseId: state.pathParameters['expenseId'],

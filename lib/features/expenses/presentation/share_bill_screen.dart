@@ -14,7 +14,13 @@ class ShareBillScreen extends ConsumerStatefulWidget {
   /// with people added by email.
   final String? contextType;
   final String? contextId;
-  const ShareBillScreen({super.key, this.contextType, this.contextId});
+  final String? expenseId;
+  const ShareBillScreen({
+    super.key,
+    this.contextType,
+    this.contextId,
+    this.expenseId,
+  });
 
   @override
   ConsumerState<ShareBillScreen> createState() => _ShareBillScreenState();
@@ -24,6 +30,7 @@ class _ShareBillScreenState extends ConsumerState<ShareBillScreen> {
   /// Backend expense type: an event context is a "group" expense; everything
   /// else settles between friends.
   String get _expenseType => widget.contextType == 'event' ? 'group' : 'friend';
+  bool get _isEditing => widget.expenseId != null;
 
   String _idOf(Map<String, dynamic> u) =>
       (u['id'] ?? u['_id'])?.toString() ?? '';
@@ -70,6 +77,7 @@ class _ShareBillScreenState extends ConsumerState<ShareBillScreen> {
         await _loadContextUsers();
         await _loadEventCurrency();
       }
+      if (_isEditing) await _loadExistingExpense();
     } finally {
       if (mounted) setState(() => _isPreparing = false);
     }
@@ -181,6 +189,60 @@ class _ShareBillScreenState extends ConsumerState<ShareBillScreen> {
       }
     } finally {
       if (mounted) setState(() => _isScanning = false);
+    }
+  }
+
+  /// Shared expenses need their own edit path so their shares are sent back
+  /// to the API rather than silently keeping an outdated split.
+  Future<void> _loadExistingExpense() async {
+    try {
+      final response = await ref
+          .read(apiClientProvider)
+          .get('/db/expense/${widget.expenseId}');
+      final data = Map<String, dynamic>.from(response.data as Map);
+      final shares = data['shares'] is List ? data['shares'] as List : const [];
+      final payShares =
+          data['payShares'] is List ? data['payShares'] as List : const [];
+      final shareAmounts = <String, double>{};
+      for (final rawShare in shares) {
+        if (rawShare is! Map) continue;
+        final share = Map<String, dynamic>.from(rawShare);
+        final userId = share['userId']?.toString();
+        if (userId == null) continue;
+        shareAmounts[userId] = (share['amount'] as num?)?.toDouble() ?? 0;
+      }
+      final amounts =
+          shareAmounts.values.where((amount) => amount > 0).toList();
+      final isEqual = amounts.isNotEmpty &&
+          amounts.every((amount) => (amount - amounts.first).abs() < 0.01);
+      if (!mounted) return;
+      setState(() {
+        _titleController.text = data['expenseName']?.toString() ?? '';
+        _amountController.text = (data['amount'] ?? '').toString();
+        _selectedCategory = data['category']?.toString() ?? 'General';
+        _currency = data['currency']?.toString() ?? _currency;
+        _baseCurrency = data['baseCurrency']?.toString() ?? _baseCurrency;
+        _date = data['date']?.toString();
+        if (data['fxRate'] != null) {
+          _fxRateController.text = '${data['fxRate']}';
+        }
+        _selectedPaidBy = payShares.isNotEmpty && payShares.first is Map
+            ? (payShares.first as Map)['userId']?.toString()
+            : _selectedPaidBy;
+        _equalSplitUserIds
+          ..clear()
+          ..addAll(shareAmounts.keys);
+        _customAmounts
+          ..clear()
+          ..addAll(shareAmounts);
+        _splitType = isEqual ? 'equal' : 'custom';
+      });
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not load this expense to edit')),
+        );
+      }
     }
   }
 
@@ -311,7 +373,7 @@ class _ShareBillScreenState extends ConsumerState<ShareBillScreen> {
         );
         return;
       }
-      await api.post('/db/expense', data: {
+      final payload = {
         'expenseName': _titleController.text.trim(),
         'amount': totalAmount,
         'category': _selectedCategory,
@@ -326,12 +388,18 @@ class _ShareBillScreenState extends ConsumerState<ShareBillScreen> {
         'type': _expenseType,
         if (eventId != null) 'eventId': eventId,
         'date': _date ?? DateTime.now().toIso8601String(),
-      });
+      };
+      if (_isEditing) {
+        await api.put('/db/expense/${widget.expenseId}', data: payload);
+      } else {
+        await api.post('/db/expense', data: payload);
+      }
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Bill shared successfully!'),
+          SnackBar(
+            content: Text(
+                _isEditing ? 'Expense updated!' : 'Bill shared successfully!'),
             backgroundColor: AppTheme.successColor,
           ),
         );
@@ -427,7 +495,7 @@ class _ShareBillScreenState extends ConsumerState<ShareBillScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Share Bill'),
+        title: Text(_isEditing ? 'Edit shared expense' : 'Share Bill'),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () => context.pop(),
@@ -699,6 +767,12 @@ class _ShareBillScreenState extends ConsumerState<ShareBillScreen> {
                                                         _currency),
                                             isDense: true,
                                           ),
+                                          initialValue: _splitType ==
+                                                  'percentage'
+                                              ? (_percentages[userId] ?? 0)
+                                                  .toString()
+                                              : (_customAmounts[userId] ?? 0)
+                                                  .toString(),
                                           onChanged: (v) {
                                             final val = double.tryParse(v) ?? 0;
                                             setState(() {
@@ -762,7 +836,9 @@ class _ShareBillScreenState extends ConsumerState<ShareBillScreen> {
                                     child: CircularProgressIndicator(
                                         strokeWidth: 2, color: Colors.white),
                                   )
-                                : const Text('Share Bill'),
+                                : Text(_isEditing
+                                    ? 'Update Expense'
+                                    : 'Share Bill'),
                           ),
                         ),
                       ],

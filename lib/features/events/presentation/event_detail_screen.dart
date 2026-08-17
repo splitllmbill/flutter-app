@@ -54,7 +54,8 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen>
         final expList = results[1].data is List
             ? results[1].data
             : (results[1].data['expenses'] ?? []);
-        _expenses = expList.map<ExpenseModel>((e) => ExpenseModel.fromJson(e)).toList();
+        _expenses =
+            expList.map<ExpenseModel>((e) => ExpenseModel.fromJson(e)).toList();
         _dues = results[2].data;
         _summary = results[3].data;
         _isLoading = false;
@@ -102,7 +103,8 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen>
       // The backend refuses while money is still owed inside the group, and
       // names who owes whom. Showing that beats "failed to delete" — and if
       // this is your own group, you can still insist.
-      final detail = e.response?.data is Map ? e.response!.data['detail'] : null;
+      final detail =
+          e.response?.data is Map ? e.response!.data['detail'] : null;
       if (e.response?.statusCode == 409 &&
           detail is Map &&
           detail['code'] == 'event_has_unsettled_dues') {
@@ -148,7 +150,8 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen>
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('${detail['message'] ?? 'This group still has unsettled balances.'}'),
+            Text(
+                '${detail['message'] ?? 'This group still has unsettled balances.'}'),
             const SizedBox(height: 12),
             for (final row in outstanding.take(5))
               Padding(
@@ -208,7 +211,8 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen>
           IconButton(
             icon: const Icon(Icons.edit_outlined),
             onPressed: () async {
-              final result = await context.push('/event/${widget.eventId}/edit');
+              final result =
+                  await context.push('/event/${widget.eventId}/edit');
               if (result == true) {
                 _loadData();
               }
@@ -272,13 +276,15 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen>
       ),
       floatingActionButton: FloatingActionButton(
         onPressed: () async {
-          final result = await context.push('/createExpense/event/${widget.eventId}');
+          final result =
+              await context.push('/createExpense/event/${widget.eventId}');
           if (result == true) {
             _loadData();
           }
         },
         child: const Icon(Icons.add),
       ),
+      floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : TabBarView(
@@ -295,14 +301,17 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen>
   Widget _buildExpensesList() {
     if (_expenses.isEmpty) {
       return const Center(
-        child: Text('No expenses yet', style: TextStyle(color: AppTheme.textSecondary)),
+        child: Text('No expenses yet',
+            style: TextStyle(color: AppTheme.textSecondary)),
       );
     }
 
     return RefreshIndicator(
       onRefresh: _loadData,
       child: ListView.builder(
-        padding: const EdgeInsets.all(16),
+        // Keep the final amount and row tap target above the floating add
+        // button, especially on short phone screens.
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 104),
         itemCount: _expenses.length,
         itemBuilder: (context, index) {
           final expense = _expenses[index];
@@ -323,15 +332,18 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen>
                   size: 20,
                 ),
               ),
-              title: Text(expense.title, style: const TextStyle(fontWeight: FontWeight.w600)),
+              title: Text(expense.title,
+                  style: const TextStyle(fontWeight: FontWeight.w600)),
               subtitle: Text(
                 '${expense.paidByName ?? 'Unknown'} • ${AppDateUtils.formatDateString(expense.date ?? '')}',
-                style: const TextStyle(color: AppTheme.textSecondary, fontSize: 12),
+                style: const TextStyle(
+                    color: AppTheme.textSecondary, fontSize: 12),
               ),
               trailing: Text(
                 AppUtils.formatCurrency(expense.amount,
                     currency: expense.currency ?? _event?['currency']),
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                style:
+                    const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
               ),
             ),
           );
@@ -402,8 +414,7 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen>
               child: Text('No members yet',
                   style: TextStyle(color: AppTheme.textSecondary)),
             ),
-          for (final member in members)
-            _buildMemberTotal(member, money),
+          for (final member in members) _buildMemberTotal(member, money),
         ],
       ),
     );
@@ -443,7 +454,8 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen>
                       : (isOwed
                           ? 'is owed ${money(net)}'
                           : 'owes ${money(-net)}'),
-                  style: TextStyle(color: netColour, fontWeight: FontWeight.w600),
+                  style:
+                      TextStyle(color: netColour, fontWeight: FontWeight.w600),
                 ),
               ],
             ),
@@ -471,8 +483,8 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(label,
-              style: const TextStyle(
-                  fontSize: 11, color: AppTheme.textSecondary)),
+              style:
+                  const TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
           const SizedBox(height: 2),
           Text(value, style: const TextStyle(fontWeight: FontWeight.w600)),
         ],
@@ -498,7 +510,8 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen>
     ];
     if (balances.isEmpty) {
       return const Center(
-        child: Text('All settled up!', style: TextStyle(color: AppTheme.textSecondary)),
+        child: Text('All settled up!',
+            style: TextStyle(color: AppTheme.textSecondary)),
       );
     }
 
@@ -535,8 +548,9 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen>
           margin: const EdgeInsets.only(bottom: 8),
           child: ListTile(
             leading: CircleAvatar(
-              backgroundColor: (isPositive ? AppTheme.successColor : AppTheme.errorColor)
-                  .withValues(alpha: 0.15),
+              backgroundColor:
+                  (isPositive ? AppTheme.successColor : AppTheme.errorColor)
+                      .withValues(alpha: 0.15),
               child: Icon(
                 isPositive ? Icons.arrow_downward : Icons.arrow_upward,
                 color: isPositive ? AppTheme.successColor : AppTheme.errorColor,
@@ -546,7 +560,8 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen>
             title: Text(item['name'] ?? item['userName'] ?? 'Unknown'),
             subtitle: Text(
               isPositive ? 'owes you' : 'you owe',
-              style: const TextStyle(color: AppTheme.textSecondary, fontSize: 12),
+              style:
+                  const TextStyle(color: AppTheme.textSecondary, fontSize: 12),
             ),
             trailing: Text(
               AppUtils.formatCurrency(amount.abs(), currency: currency),

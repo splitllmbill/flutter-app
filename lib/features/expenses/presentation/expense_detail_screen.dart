@@ -12,7 +12,8 @@ class ExpenseDetailScreen extends ConsumerStatefulWidget {
   const ExpenseDetailScreen({super.key, required this.expenseId});
 
   @override
-  ConsumerState<ExpenseDetailScreen> createState() => _ExpenseDetailScreenState();
+  ConsumerState<ExpenseDetailScreen> createState() =>
+      _ExpenseDetailScreenState();
 }
 
 class _ExpenseDetailScreenState extends ConsumerState<ExpenseDetailScreen> {
@@ -51,7 +52,9 @@ class _ExpenseDetailScreenState extends ConsumerState<ExpenseDetailScreen> {
         title: const Text('Delete Expense'),
         content: const Text('Are you sure you want to delete this expense?'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel')),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
             style: TextButton.styleFrom(foregroundColor: AppTheme.errorColor),
@@ -63,7 +66,9 @@ class _ExpenseDetailScreenState extends ConsumerState<ExpenseDetailScreen> {
 
     if (confirm == true) {
       try {
-        await ref.read(apiClientProvider).delete('/db/expense/${widget.expenseId}');
+        await ref
+            .read(apiClientProvider)
+            .delete('/db/expense/${widget.expenseId}');
         if (mounted) context.pop(true);
       } catch (e) {
         if (mounted) {
@@ -88,7 +93,13 @@ class _ExpenseDetailScreenState extends ConsumerState<ExpenseDetailScreen> {
           IconButton(
             icon: const Icon(Icons.edit_outlined),
             onPressed: () async {
-              final result = await context.push('/expense/${widget.expenseId}/edit');
+              final eventId = _expense?.eventId;
+              final result = eventId != null &&
+                      eventId.isNotEmpty &&
+                      eventId != 'None'
+                  ? await context
+                      .push('/expense/${widget.expenseId}/edit-shared/$eventId')
+                  : await context.push('/expense/${widget.expenseId}/edit');
               if (result == true) {
                 _changed = true;
                 _loadExpense();
@@ -120,7 +131,8 @@ class _ExpenseDetailScreenState extends ConsumerState<ExpenseDetailScreen> {
                             decoration: BoxDecoration(
                               gradient: AppTheme.cardGradient,
                               borderRadius: BorderRadius.circular(20),
-                              border: Border.all(color: Colors.white.withValues(alpha: 0.05)),
+                              border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.05)),
                             ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -131,7 +143,8 @@ class _ExpenseDetailScreenState extends ConsumerState<ExpenseDetailScreen> {
                                       padding: const EdgeInsets.symmetric(
                                           horizontal: 12, vertical: 6),
                                       decoration: BoxDecoration(
-                                        color: AppTheme.primaryColor.withValues(alpha: 0.15),
+                                        color: AppTheme.primaryColor
+                                            .withValues(alpha: 0.15),
                                         borderRadius: BorderRadius.circular(8),
                                       ),
                                       child: Text(
@@ -145,9 +158,11 @@ class _ExpenseDetailScreenState extends ConsumerState<ExpenseDetailScreen> {
                                     ),
                                     const Spacer(),
                                     Text(
-                                      AppDateUtils.formatDateString(_expense!.date ?? ''),
+                                      AppDateUtils.formatDateString(
+                                          _expense!.date ?? ''),
                                       style: const TextStyle(
-                                          color: AppTheme.textSecondary, fontSize: 13),
+                                          color: AppTheme.textSecondary,
+                                          fontSize: 13),
                                     ),
                                   ],
                                 ),
@@ -155,7 +170,8 @@ class _ExpenseDetailScreenState extends ConsumerState<ExpenseDetailScreen> {
                                 Text(
                                   _expense!.title,
                                   style: const TextStyle(
-                                      fontSize: 24, fontWeight: FontWeight.bold),
+                                      fontSize: 24,
+                                      fontWeight: FontWeight.bold),
                                 ),
                                 const SizedBox(height: 8),
                                 Text(
@@ -188,7 +204,8 @@ class _ExpenseDetailScreenState extends ConsumerState<ExpenseDetailScreen> {
                                   const SizedBox(height: 12),
                                   Text(
                                     _expense!.description!,
-                                    style: const TextStyle(color: AppTheme.textSecondary),
+                                    style: const TextStyle(
+                                        color: AppTheme.textSecondary),
                                   ),
                                 ],
                               ],
@@ -197,23 +214,28 @@ class _ExpenseDetailScreenState extends ConsumerState<ExpenseDetailScreen> {
                           const SizedBox(height: 20),
 
                           // Paid by
-                          _buildInfoRow('Paid by', _expense!.paidByName ?? 'Unknown'),
+                          _buildInfoRow(
+                              'Paid by', _expense!.paidByName ?? 'Unknown'),
                           const Divider(height: 24),
 
                           // Shares
-                          if (_expense!.shares != null && _expense!.shares!.isNotEmpty) ...[
+                          if (_expense!.shares != null &&
+                              _expense!.shares!.isNotEmpty) ...[
                             const Text(
                               'Split Details',
-                              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+                              style: TextStyle(
+                                  fontSize: 18, fontWeight: FontWeight.w600),
                             ),
                             const SizedBox(height: 12),
                             ...(_expense!.shares!.map((share) => Card(
                                   margin: const EdgeInsets.only(bottom: 8),
                                   child: ListTile(
                                     leading: CircleAvatar(
-                                      backgroundColor: AppTheme.primaryColor.withValues(alpha: 0.15),
+                                      backgroundColor: AppTheme.primaryColor
+                                          .withValues(alpha: 0.15),
                                       child: Text(
-                                        AppUtils.getInitials(share.userName ?? 'U'),
+                                        AppUtils.getInitials(
+                                            share.userName ?? 'U'),
                                         style: const TextStyle(
                                           color: AppTheme.primaryColor,
                                           fontWeight: FontWeight.bold,
@@ -225,7 +247,8 @@ class _ExpenseDetailScreenState extends ConsumerState<ExpenseDetailScreen> {
                                     trailing: Text(
                                       AppUtils.formatCurrency(share.amount ?? 0,
                                           currency: _expense!.currency),
-                                      style: const TextStyle(fontWeight: FontWeight.bold),
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.bold),
                                     ),
                                   ),
                                 ))),
