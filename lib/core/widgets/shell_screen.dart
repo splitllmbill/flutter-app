@@ -31,7 +31,7 @@ class _ShellScreenState extends ConsumerState<ShellScreen> {
     }
   }
 
-  int _getSelectedIndex(BuildContext context, bool isAdmin) {
+  int _getDesktopSelectedIndex(BuildContext context, bool isAdmin) {
     final location = GoRouterState.of(context).matchedLocation;
     if (location.startsWith('/home')) return 0;
     if (location.startsWith('/event') || location.startsWith('/create-event')) {
@@ -45,11 +45,33 @@ class _ShellScreenState extends ConsumerState<ShellScreen> {
         location.startsWith('/createExpense')) {
       return 3;
     }
-    if (location.startsWith('/user-account')) return 4;
+    if (location.startsWith('/activity')) return 4;
+    if (location.startsWith('/user-account') || location.startsWith('/cards')) {
+      return 5;
+    }
     // The Admin destination only exists once the account has loaded and
-    // reports role=admin; selecting index 5 before then would be out of range.
-    if (location.startsWith('/admin')) return isAdmin ? 5 : 0;
+    // reports role=admin; selecting index 6 before then would be out of range.
+    if (location.startsWith('/admin')) return isAdmin ? 6 : 0;
     return 0;
+  }
+
+  /// Mobile navigation intentionally stays at five destinations. Account,
+  /// activity, cards, and the admin console are all reached through More.
+  int _getMobileSelectedIndex(BuildContext context) {
+    final location = GoRouterState.of(context).matchedLocation;
+    if (location.startsWith('/home')) return 0;
+    if (location.startsWith('/event') || location.startsWith('/create-event')) {
+      return 1;
+    }
+    if (location.startsWith('/friend') || location.startsWith('/add-friend')) {
+      return 2;
+    }
+    if (location.startsWith('/personal-expenses') ||
+        location.startsWith('/expense') ||
+        location.startsWith('/createExpense')) {
+      return 3;
+    }
+    return 4;
   }
 
   void _onItemTapped(BuildContext context, int index) {
@@ -63,9 +85,26 @@ class _ShellScreenState extends ConsumerState<ShellScreen> {
       case 3:
         context.go('/personal-expenses');
       case 4:
-        context.go('/user-account');
+        context.go('/activity');
       case 5:
+        context.go('/user-account');
+      case 6:
         context.go('/admin');
+    }
+  }
+
+  void _onMobileItemTapped(BuildContext context, int index) {
+    switch (index) {
+      case 0:
+        context.go('/home');
+      case 1:
+        context.go('/events');
+      case 2:
+        context.go('/friends');
+      case 3:
+        context.go('/personal-expenses');
+      case 4:
+        context.go('/user-account');
     }
   }
 
@@ -74,7 +113,7 @@ class _ShellScreenState extends ConsumerState<ShellScreen> {
     final isWideScreen = MediaQuery.of(context).size.width >= 800;
     final accountAsync = ref.watch(userAccountProvider);
     final isAdmin = accountAsync.value?['role'] == 'admin';
-    final selectedIndex = _getSelectedIndex(context, isAdmin);
+    final desktopSelectedIndex = _getDesktopSelectedIndex(context, isAdmin);
 
     // Hold the authenticated screens back until the backend user exists,
     // otherwise their initState requests race registration and 400.
@@ -96,7 +135,7 @@ class _ShellScreenState extends ConsumerState<ShellScreen> {
               child: SafeArea(
                 right: false,
                 child: _SideNavBar(
-                  selectedIndex: selectedIndex,
+                  selectedIndex: desktopSelectedIndex,
                   isAdmin: isAdmin,
                   onItemTapped: (index) => _onItemTapped(context, index),
                 ),
@@ -112,9 +151,8 @@ class _ShellScreenState extends ConsumerState<ShellScreen> {
     return Scaffold(
       body: content,
       bottomNavigationBar: _BottomNavBar(
-        selectedIndex: selectedIndex,
-        isAdmin: isAdmin,
-        onItemTapped: (index) => _onItemTapped(context, index),
+        selectedIndex: _getMobileSelectedIndex(context),
+        onItemTapped: (index) => _onMobileItemTapped(context, index),
       ),
     );
   }
@@ -157,8 +195,7 @@ class _RegistrationError extends ConsumerWidget {
               alignment: WrapAlignment.center,
               children: [
                 OutlinedButton(
-                  onPressed: () =>
-                      ref.invalidate(backendRegistrationProvider),
+                  onPressed: () => ref.invalidate(backendRegistrationProvider),
                   child: const Text('Retry'),
                 ),
                 ElevatedButton(
@@ -244,6 +281,11 @@ class _SideNavBar extends StatelessWidget {
           label: Text('Expenses'),
         ),
         const NavigationRailDestination(
+          icon: Icon(Icons.history_outlined),
+          selectedIcon: Icon(Icons.history),
+          label: Text('Activity'),
+        ),
+        const NavigationRailDestination(
           icon: Icon(Icons.person_outline),
           selectedIcon: Icon(Icons.person_rounded),
           label: Text('Account'),
@@ -261,12 +303,10 @@ class _SideNavBar extends StatelessWidget {
 
 class _BottomNavBar extends StatelessWidget {
   final int selectedIndex;
-  final bool isAdmin;
   final ValueChanged<int> onItemTapped;
 
   const _BottomNavBar({
     required this.selectedIndex,
-    required this.isAdmin,
     required this.onItemTapped,
   });
 
@@ -311,16 +351,10 @@ class _BottomNavBar extends StatelessWidget {
             label: 'Expenses',
           ),
           const NavigationDestination(
-            icon: Icon(Icons.person_outline),
-            selectedIcon: Icon(Icons.person_rounded),
-            label: 'Account',
+            icon: Icon(Icons.more_horiz),
+            selectedIcon: Icon(Icons.more),
+            label: 'More',
           ),
-          if (isAdmin)
-            const NavigationDestination(
-              icon: Icon(Icons.admin_panel_settings_outlined),
-              selectedIcon: Icon(Icons.admin_panel_settings),
-              label: 'Admin',
-            ),
         ],
       ),
     );
