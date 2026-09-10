@@ -6,8 +6,8 @@
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="description"
-    content="SplitLLM — Just another expense splitting app. Receipt-reading AI, multi-currency groups, and one-click Splitwise import.">
-  <meta property="og:title" content="SplitLLM — Just another expense splitting app.">
+    content="Good times. All square. Scan receipts, split expenses with friends, and settle up with SplitLLM.">
+  <meta property="og:title" content="SplitLLM — Good times. All square.">
   <meta property="og:description"
     content="Receipt-reading AI, multi-currency groups, and one-click Splitwise import.">
   <meta property="og:url" content="https://splitllm.com">
@@ -18,7 +18,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="SplitLLM">
 
-  <title>SplitLLM — Just another expense splitting app.</title>
+  <title>SplitLLM — Good times. All square.</title>
   <link rel="manifest" href="manifest.json">
 
   <!-- Favicon -->
@@ -33,7 +33,7 @@
     body {
       margin: 0;
       padding: 0;
-      background-color: #121212;
+      background-color: #080a12;
       font-family: 'Inter', sans-serif;
     }
 
@@ -42,7 +42,7 @@
       justify-content: center;
       align-items: center;
       height: 100vh;
-      background: linear-gradient(135deg, #121212 0%, #1a1a2e 100%);
+      background: #080a12;
     }
 
     .loading-spinner {
@@ -63,6 +63,10 @@
         transform: rotate(360deg);
       }
     }
+
+    @media (prefers-reduced-motion: reduce) {
+      .loading-spinner { animation: none; }
+    }
   </style>
 </head>
 
@@ -72,6 +76,11 @@
   </div>
 
   <script src="flutter_bootstrap.js" async></script>
+  <script>
+    window.addEventListener('flutter-first-frame', () => {
+      document.getElementById('loading')?.remove();
+    });
+  </script>
 </body>
 
 </html>
