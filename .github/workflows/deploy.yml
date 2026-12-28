@@ -78,6 +78,8 @@ jobs:
       # Signed with the debug key unless android/key.properties exists
       # (see android/key.properties.example); fine for direct installs.
       - run: flutter build apk --release
+        env:
+          ORG_GRADLE_PROJECT_allowDebugReleaseSigning: "true"
       - uses: actions/upload-artifact@v4
         with:
           name: splitllm-android-apk
@@ -144,6 +146,8 @@ jobs:
       # Release signing uses android/key.properties if present, else the debug
       # key. Ship a real upload/release keystore before publishing widely.
       - run: flutter build apk --release
+        env:
+          ORG_GRADLE_PROJECT_allowDebugReleaseSigning: "true"
       - name: Publish APK to the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}

@@ -83,8 +83,8 @@ Output is written to `build/web`.
 ## Mobile (Android & iOS)
 
 The `android/` and `ios/` folders are full platform projects
-(application/bundle id `com.splitllm.app`). CI builds both on every PR and
-uploads an installable APK artifact (`splitllm-android-apk`).
+(application/bundle id `com.splitllm.app`). CI analyzes/tests every PR; mobile APK/iOS builds are opt-in.
+Use [PLAY_CONSOLE.md](PLAY_CONSOLE.md) for signed Play internal bundles.
 
 ### Android
 
@@ -93,10 +93,9 @@ flutter build apk --release        # direct-install APK
 flutter build appbundle --release  # AAB for Play Store uploads
 ```
 
-Release builds are signed with the **debug key** until you create
-`android/key.properties` — copy `android/key.properties.example`, generate an
-upload keystore with the `keytool` command in that file, and rebuild. The
-keystore and `key.properties` are git-ignored; keep backups of both.
+Release builds require `android/key.properties` and an upload keystore.
+Direct-install APK workflows explicitly opt into debug signing; Play AABs
+always require a real key. See [PLAY_CONSOLE.md](PLAY_CONSOLE.md).
 
 ### iOS
 
@@ -207,8 +206,9 @@ The web app is hosted on **Cloudflare Pages** and served from root (`/`).
 Production URL: `https://splitllm.com` (custom domain) or
 `https://splitllm.pages.dev` (Cloudflare default).
 
-The backend (FastAPI) stays on **Zoho Catalyst AppSail** — the Flutter app
-calls it via `API_BASE_URL`.
+The backend target is **Cloudflare Containers**, called through
+`API_BASE_URL=https://api.splitllm.com` after the cutover is verified.
+See the backend repository `cloudflare/README.md`.
 
 ### Automatic (CI)
 
@@ -256,6 +256,6 @@ would 404).
   unlike Catalyst which required `--base-href /app/`.
 - Dart-defines (`API_BASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`) come from
   `.env` locally; CI passes them from GitHub Actions variables.
-- The API lives on a separate Catalyst AppSail service — see the
+- The API lives on a separate Cloudflare Container service — see the
   `github.com/splitllmbill/backend` repo.
 

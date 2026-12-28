@@ -1,0 +1,87 @@
+name: Build signed Play internal bundle
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: 'Unused Play version code (must exceed every previous upload)'
+        required: true
+        default: '2'
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    environment: play-internal
+    env:
+      API_BASE_URL: ${{ vars.API_BASE_URL }}
+      SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+      SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+      BUILD_NUMBER: ${{ inputs.build_number }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.0'
+          channel: stable
+          cache: true
+      - name: Validate public configuration and write .env
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$BUILD_NUMBER" =~ ^[1-9][0-9]*$ ]] || { echo 'Invalid build number'; exit 1; }
+          [[ "$API_BASE_URL" == 'https://api.splitllm.com' ]] || { echo 'API_BASE_URL must be the verified Cloudflare API domain'; exit 1; }
+          [[ "$SUPABASE_URL" == https://* && "$SUPABASE_URL" != *your-project* ]] || { echo 'Set SUPABASE_URL'; exit 1; }
+          [[ -n "$SUPABASE_ANON_KEY" ]] || { echo 'Set SUPABASE_ANON_KEY'; exit 1; }
+          printf 'API_BASE_URL=%s\nSUPABASE_URL=%s\nSUPABASE_ANON_KEY=%s\n' "$API_BASE_URL" "$SUPABASE_URL" "$SUPABASE_ANON_KEY" > .env
+          curl --fail --silent --show-error --retry 5 --retry-delay 10 --max-time 90 "$API_BASE_URL/ready"
+      - name: Restore upload signing key
+        env:
+          UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          python3 - <<'PY'
+          import base64, os
+          from pathlib import Path
+          names = ['UPLOAD_KEYSTORE_BASE64', 'STORE_PASSWORD', 'KEY_PASSWORD', 'KEY_ALIAS']
+          if any(not os.environ.get(name) for name in names):
+              raise SystemExit('Configure all four Android upload-signing secrets')
+          key = Path(os.environ['RUNNER_TEMP']) / 'upload-keystore.jks'
+          key.write_bytes(base64.b64decode(os.environ['UPLOAD_KEYSTORE_BASE64'], validate=True))
+          key.chmod(0o600)
+          def escape(value):
+              raw = value.encode('utf-16-be')
+              return ''.join('\\u%04x' % int.from_bytes(raw[i:i+2], 'big') for i in range(0, len(raw), 2))
+          values = {'storeFile': str(key), 'storePassword': os.environ['STORE_PASSWORD'],
+                    'keyPassword': os.environ['KEY_PASSWORD'], 'keyAlias': os.environ['KEY_ALIAS']}
+          Path('android/key.properties').write_text(''.join(f'{k}={escape(v)}\n' for k, v in values.items()))
+          PY
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test
+      - name: Build signed AAB
+        run: flutter build appbundle --release --build-number="$BUILD_NUMBER"
+      - name: Verify bundle signature
+        run: |
+          jarsigner -verify build/app/outputs/bundle/release/app-release.aab
+          keytool -printcert -jarfile build/app/outputs/bundle/release/app-release.aab > "$RUNNER_TEMP/cert.txt"
+          if grep -q 'CN=Android Debug' "$RUNNER_TEMP/cert.txt"; then
+            echo 'Debug certificate is forbidden for Play uploads'; exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: splitllm-play-internal-${{ inputs.build_number }}
+          path: build/app/outputs/bundle/release/app-release.aab
+          retention-days: 14
+          if-no-files-found: error
+      - name: Remove signing material
+        if: always()
+        run: rm -f android/key.properties "$RUNNER_TEMP/upload-keystore.jks" "$RUNNER_TEMP/cert.txt"

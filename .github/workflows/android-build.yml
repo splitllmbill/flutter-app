@@ -89,7 +89,11 @@ jobs:
       - name: Build ${{ env.BUILD_TYPE }}
         # Signed with the debug key unless android/key.properties exists
         # (see android/key.properties.example); fine for direct installs.
-        run: flutter build "$BUILD_TYPE" --release
+        run: |
+          if [ "$BUILD_TYPE" = "apk" ]; then
+            export ORG_GRADLE_PROJECT_allowDebugReleaseSigning=true
+          fi
+          flutter build "$BUILD_TYPE" --release
 
       - name: Locate the artifact
         id: artifact

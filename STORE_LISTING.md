@@ -1,7 +1,7 @@
 # Store listing prep — Google Play & Apple App Store
 
 Working sheet for the first store submissions. Everything the listings need,
-mapped to what the app actually does. Update URLs once splitllm.com is live.
+mapped to what the app actually does. Verify public URLs before submission.
 
 ## App identity
 
@@ -12,7 +12,7 @@ mapped to what the app actually does. Update URLs once splitllm.com is live.
 | iOS bundle id | `com.splitllm.app` |
 | Category | Finance (both stores) |
 | Support email | support@splitllm.com |
-| Marketing / website | https://splitllm.com (until then: the Catalyst web app URL) |
+| Marketing / website | https://splitllm.com |
 | Privacy policy URL | https://splitllm.com/privacy — served by the web app (`/app/privacy` on the dev domain) |
 | Terms URL | https://splitllm.com/terms |
 
@@ -56,16 +56,15 @@ Answers reflect the actual implementation — see `/privacy` for the full text.
 | User ID | Yes | Yes | App functionality |
 | Photos (receipts) | Yes, only when user scans | Yes | App functionality (AI parsing) |
 | Other user content (expenses, messages to the parser) | Yes | Yes | App functionality |
-| Financial info | **No** — amounts you type are user content; no payment credentials ever touch the app | — | — |
+| Financial info: purchase history / other financial info | Yes — transactions, balances and optional card metadata; confirm applicable subtypes | Yes | App functionality |
 | Location, contacts, browsing, device IDs for ads | No | — | — |
 
 - Tracking (Apple ATT): **none** — no ads, no cross-app tracking, no third-party analytics SDKs.
 - Data encrypted in transit: yes (TLS).
 - Deletion: in-app (Account → Delete Account) + email support@splitllm.com.
-  Play's "account deletion URL": link the hosted app's account screen
-  (https://splitllm.com/user-account) and mention the support email.
-- Processors to name if asked: Supabase (auth), Zoho Catalyst (hosting + AI,
-  IN DC), MongoDB Atlas (DB), ZeptoMail (email).
+  Play's "account deletion URL": link the public deletion instructions
+  (https://splitllm.com/delete-account) and mention the support email.
+- Processors to name if asked: Supabase (auth), Cloudflare (web/API hosting), Zoho QuickML (AI), MongoDB Atlas (DB), ZeptoMail (email).
 
 ## Content rating (IARC / Apple age rating)
 
@@ -82,7 +81,7 @@ questionnaire accordingly.
       instructions, and note that signup is invite-gated.
 - [ ] Supabase → Auth → URL Configuration: add
       `com.splitllm.app://login-callback` and `com.splitllm.app://reset-password`.
-- [ ] `SUPABASE_SERVICE_ROLE_KEY` set on the API (AppSail) so account deletion
+- [ ] `SUPABASE_SERVICE_ROLE_KEY` set as a Cloudflare Worker secret so account deletion
       also removes the auth record.
 - [ ] Play: upload keystore created (`android/key.properties.example`),
       `flutter build appbundle --release`.
@@ -98,3 +97,7 @@ questionnaire accordingly.
 - Screenshot flow suggestion: dashboard → receipt scan → split editor →
   settle-up QR → friends balance list (dark theme shows well).
 - App icon: already shipped in-repo (`assets/icon/`, 1024px master).
+
+See `PLAY_CONSOLE.md` and `MOBILE_APP_TODOS.md` for current gates. Verify
+disclosures for receipts/AI, optional card metadata and enabled payments.
+Do not advertise PayPal before mobile UI and sandbox checks are complete.
