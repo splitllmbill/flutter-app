@@ -31,8 +31,8 @@ item means implemented in this branch, not deployed or accepted on a device.
 - [ ] Supabase callback allowlist: `com.splitllm.app://login-callback` and
       `com.splitllm.app://reset-password`; verify Google OAuth signing setup.
 - [ ] Set SUPABASE_SERVICE_ROLE_KEY on Cloudflare. Test full deletion using a
-      disposable account; existing deletion is best-effort on auth failure,
-      so missing credentials or a failed provider request must block acceptance.
+      disposable account; Cloudflare requires successful auth deletion before application cleanup.
+      Test provider-failure handling as well as the successful path.
 - [ ] Verify email provider credentials AND DB-backed emailEnabled/provider
       settings. Confirm a real invite and reset email arrive.
 - [ ] Verify text/receipt AI credentials and DB flags; do not promise a scan
