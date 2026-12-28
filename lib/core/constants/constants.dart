@@ -3,13 +3,13 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 /// Constants used throughout the application.
 ///
-/// Runtime configuration (Supabase, API base URL) is resolved at startup from,
+/// Runtime configuration (Firebase, API base URL) is resolved at startup from,
 /// in order of precedence:
 ///   1. the bundled `.env` file (loaded in `main()` via `flutter_dotenv`),
 ///   2. a compile-time `--dart-define=KEY=value`,
 ///   3. a built-in default (suitable for local development).
 ///
-/// This means you can change Supabase / API settings by editing `.env` (or the
+/// This means you can change Firebase / API settings by editing `.env` (or the
 /// host's environment variables) without touching Dart code.
 class AppConstants {
   AppConstants._();
@@ -29,20 +29,25 @@ class AppConstants {
   // --dart-define fallbacks (compile-time). Empty unless explicitly provided.
   static const String _defineApiBaseUrl =
       String.fromEnvironment('API_BASE_URL');
-  static const String _defineSupabaseUrl =
-      String.fromEnvironment('SUPABASE_URL');
-  static const String _defineSupabaseAnonKey =
-      String.fromEnvironment('SUPABASE_ANON_KEY');
-
   /// Backend API base URL.
   static String get apiBaseUrl => _env('API_BASE_URL', _defineApiBaseUrl, '');
-
-  /// Supabase project URL.
-  static String get supabaseUrl => _env('SUPABASE_URL', _defineSupabaseUrl, '');
-
-  /// Supabase publishable / anon key (public by design; protected by RLS).
-  static String get supabaseAnonKey =>
-      _env('SUPABASE_ANON_KEY', _defineSupabaseAnonKey, '');
+  static const _firebaseDefines = <String, String>{
+    'FIREBASE_API_KEY': String.fromEnvironment('FIREBASE_API_KEY'),
+    'FIREBASE_ANDROID_API_KEY': String.fromEnvironment('FIREBASE_ANDROID_API_KEY'),
+    'FIREBASE_IOS_API_KEY': String.fromEnvironment('FIREBASE_IOS_API_KEY'),
+    'FIREBASE_AUTH_DOMAIN': String.fromEnvironment('FIREBASE_AUTH_DOMAIN'),
+    'FIREBASE_PROJECT_ID': String.fromEnvironment('FIREBASE_PROJECT_ID'),
+    'FIREBASE_MESSAGING_SENDER_ID': String.fromEnvironment('FIREBASE_MESSAGING_SENDER_ID'),
+    'FIREBASE_STORAGE_BUCKET': String.fromEnvironment('FIREBASE_STORAGE_BUCKET'),
+    'FIREBASE_WEB_APP_ID': String.fromEnvironment('FIREBASE_WEB_APP_ID'),
+    'FIREBASE_ANDROID_APP_ID': String.fromEnvironment('FIREBASE_ANDROID_APP_ID'),
+    'FIREBASE_IOS_APP_ID': String.fromEnvironment('FIREBASE_IOS_APP_ID'),
+    'GOOGLE_WEB_CLIENT_ID': String.fromEnvironment('GOOGLE_WEB_CLIENT_ID'),
+    'GOOGLE_IOS_CLIENT_ID': String.fromEnvironment('GOOGLE_IOS_CLIENT_ID'),
+  };
+  static String firebaseValue(String key) => _env(key, _firebaseDefines[key] ?? '', '');
+  static String get googleWebClientId => firebaseValue('GOOGLE_WEB_CLIENT_ID');
+  static String get googleIosClientId => firebaseValue('GOOGLE_IOS_CLIENT_ID');
 
   static const String _defineWebBaseUrl = String.fromEnvironment('WEB_BASE_URL');
 

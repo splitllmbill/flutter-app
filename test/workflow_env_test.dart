@@ -30,7 +30,8 @@ void main() {
         final buildAt = job.value.indexOf('flutter build');
         final before = job.value.substring(0, buildAt);
         expect(
-          before.contains('> .env') || before.contains('.env.example .env'),
+          before.contains('> .env') || before.contains('.env.example .env') ||
+              before.contains('scripts/write_ci_env.py'),
           isTrue,
           reason: 'Add a step that writes .env (from repo variables, falling '
               'back to .env.example) before the build step.',

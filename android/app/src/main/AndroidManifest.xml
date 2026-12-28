@@ -27,16 +27,8 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
-            <!-- Supabase auth deep links (OAuth + password recovery), e.g.
-                 com.splitllm.app://login-callback. Handled by supabase_flutter
-                 via app_links; Flutter's own deep-link navigation is disabled
-                 below so the router doesn't fight over these URLs. -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW"/>
-                <category android:name="android.intent.category.DEFAULT"/>
-                <category android:name="android.intent.category.BROWSABLE"/>
-                <data android:scheme="com.splitllm.app"/>
-            </intent-filter>
+            <!-- Firebase/Google SDKs own their native authentication flow.
+                 Group invite links currently open the public web app. -->
             <meta-data
                 android:name="flutter_deeplinking_enabled"
                 android:value="false" />

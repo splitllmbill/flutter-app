@@ -84,7 +84,7 @@ class _DeviceLoginScreenState extends ConsumerState<DeviceLoginScreen> {
       setState(() => _busy = true);
       await ref
           .read(authServiceProvider)
-          .verifyDeviceToken('${data['tokenHash']}');
+          .verifyDeviceToken('${data['customToken']}');
       await ref.read(apiClientProvider).post('/db/login');
       if (mounted) context.go('/home');
     } catch (_) {

@@ -4,8 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pdfrx/pdfrx.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
-import 'core/constants/constants.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'core/services/firebase_config.dart';
 import 'app.dart';
 
 // Web-only URL strategy; the stub is a no-op on Android/iOS where
@@ -28,12 +28,8 @@ void main() async {
     // No .env bundled — fall back to --dart-define / defaults.
   }
 
-  await Supabase.initialize(
-    url: AppConstants.supabaseUrl,
-    anonKey: AppConstants.supabaseAnonKey,
-  );
+  await Firebase.initializeApp(options: firebaseOptions());
 
-  // Use path URL strategy so flutter router doesn't conflict with Supabase deep link hashes
   configureUrlStrategy();
 
   // Phone-sized devices are portrait-only (matches the web manifest); tablets

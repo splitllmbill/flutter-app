@@ -33,14 +33,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   final _nameController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
   final _inviteCodeController = TextEditingController();
-  final _otpController = TextEditingController();
 
   // Feature flag: Google sign-in UI is built but disabled for now.
-  static const bool _enableGoogleSignIn = false;
+  static const bool _enableGoogleSignIn = true;
 
   bool _isLogin = true;
-  bool _isOtpMode = false;
-  bool _otpSent = false;
   bool _awaitingEmailConfirmation = false;
   bool _isLoading = false;
   bool _obscurePassword = true;
@@ -79,7 +76,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     _nameController.dispose();
     _confirmPasswordController.dispose();
     _inviteCodeController.dispose();
-    _otpController.dispose();
     _animController.dispose();
     super.dispose();
   }
@@ -206,25 +202,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           );
           setState(() => _showForgotPassword = false);
         }
-      } else if (_isOtpMode) {
-        if (!_otpSent) {
-          await authService.signInWithOtp(_emailController.text.trim());
-          if (mounted) {
-            setState(() {
-              _otpSent = true;
-              _errorMessage = null;
-            });
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Verification code sent! Check your email.'),
-                backgroundColor: AppTheme.successColor,
-              ),
-            );
-          }
-        } else {
-          await authService.verifyOtp(_emailController.text.trim(), _otpController.text.trim());
-          if (mounted) await _handlePostLogin(apiClient);
-        }
       } else if (_isLogin) {
         await authService.signInWithEmail(
           email: _emailController.text.trim(),
@@ -251,7 +228,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
 
         // Email-confirmation projects return no session at signup; the user
         // must confirm before they can sign in.
-        if (res.session == null) {
+        if (res.requiresEmailConfirmation) {
           if (mounted) {
             setState(() {
               _awaitingEmailConfirmation = true;
@@ -308,6 +285,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     try {
       final authService = ref.read(authServiceProvider);
 
+      final invite = _inviteCodeController.text.trim();
+      if (invite.isNotEmpty) {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(pendingInviteCodeKey, invite);
+      }
       final success = await authService.signInWithGoogle();
       if (success) {
         // Registration itself is handled by backendRegistrationProvider, which
@@ -327,6 +309,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
 
   String _getErrorMessage(Exception e) {
     final msg = e.toString().toLowerCase();
+    if (msg.contains('email-not-verified')) return 'Open the verification email, then sign in again.';
     if (msg.contains('user-not-found')) {
       return 'No account found with this email';
     }
@@ -653,21 +636,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
             // Password fields or OTP field (not for forgot password)
             if (!_showForgotPassword) ...[
               const SizedBox(height: 16),
-              if (_isOtpMode && _otpSent) ...[
-                TextFormField(
-                  controller: _otpController,
-                  decoration: const InputDecoration(
-                    labelText: '6-digit Code',
-                    prefixIcon: Icon(Icons.password),
-                  ),
-                  keyboardType: TextInputType.number,
-                  validator: (v) {
-                    if (v == null || v.isEmpty) return 'Code is required';
-                    if (v.length != 6) return 'Enter the 6-digit code';
-                    return null;
-                  },
-                ),
-              ] else if (!_isOtpMode) ...[
+              ...[
                 TextFormField(
                   controller: _passwordController,
                 obscureText: _obscurePassword,
@@ -722,31 +691,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
             ],
           ],
 
-          // Forgot password link & OTP toggle
-            if (_isLogin && !_showForgotPassword) ...[
-              Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  TextButton(
-                    onPressed: () {
-                      setState(() {
-                        _isOtpMode = !_isOtpMode;
-                        _otpSent = false;
-                        _errorMessage = null;
-                        _otpController.clear();
-                      });
-                    },
-                    child: Text(_isOtpMode ? 'Use Password Instead' : 'Sign in with Code'),
-                  ),
-                  if (!_isOtpMode)
-                    TextButton(
-                      onPressed: () => setState(() => _showForgotPassword = true),
-                      child: const Text('Forgot Password?'),
-                    ),
-                ],
+          if (_isLogin && !_showForgotPassword)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: () => setState(() => _showForgotPassword = true),
+                child: const Text('Forgot Password?'),
               ),
-            ],
+            ),
 
             if (_isLogin && !_showForgotPassword) ...[
               const SizedBox(height: 8),
@@ -784,9 +736,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                             ? 'Send Reset Link'
                             : _awaitingEmailConfirmation
                                 ? 'Continue after confirmation'
-                            : _isOtpMode
-                                ? (_otpSent ? 'Verify Code' : 'Send Code')
-                                : _isLogin
+                            : _isLogin
                                     ? 'Sign In'
                                     : 'Create Account',
                         style: const TextStyle(
@@ -797,8 +747,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
               ),
             ),
 
-            // Google sign in (disabled for now)
-            // ignore: dead_code
+            // Firebase Google sign-in
             if (_enableGoogleSignIn) ...[
               const SizedBox(height: 16),
               Row(
@@ -867,7 +816,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                         _showForgotPassword = false;
                       } else {
                         _isLogin = !_isLogin;
-                        _isOtpMode = false;
                         _awaitingEmailConfirmation = false;
                         if (!_isLogin) _checkSignupAvailability();
                       }

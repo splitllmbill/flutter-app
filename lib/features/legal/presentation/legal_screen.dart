@@ -70,7 +70,7 @@ class LegalScreen extends StatelessWidget {
   }
 }
 
-const String _privacyEffectiveDate = '16 July 2026';
+const String _privacyEffectiveDate = '28 December 2026';
 
 const List<LegalSection> _privacySections = [
   LegalSection(
@@ -89,6 +89,7 @@ const List<LegalSection> _privacySections = [
         '• Receipt images: photos you choose to scan for automatic expense '
         'entry.\n'
         '• Text you send to the expense assistant for parsing.\n'
+        '• Optional card reminders: card name, last four digits and bill due day.\n'
         '• Connections: friends you add via invite codes and the groups you '
         'join.\n'
         '• Technical data: basic logs (timestamps, request status) needed to '
@@ -104,16 +105,17 @@ const List<LegalSection> _privacySections = [
   LegalSection(
     'AI processing',
     'Receipt images and expense text that you submit are processed by large '
-        'language models hosted on Zoho Catalyst (QuickML) solely to extract '
+        'language models accessed through OpenRouter and the configured model '
+        'providers to extract '
         'expense details (amount, date, merchant, items). The output is shown '
-        'to you for confirmation before anything is saved. Your data is not '
-        'used to train these models.',
+        'to you for confirmation before anything is saved. Data handling '
+        'depends on the selected provider and its processing terms.',
   ),
   LegalSection(
     'Service providers',
-    'We use a small number of processors to operate SplitLLM: Supabase '
-        '(authentication), Zoho Catalyst (application hosting and AI, India '
-        'data centre), MongoDB Atlas (database), and Zoho ZeptoMail '
+    'We use a small number of processors to operate SplitLLM: Firebase Authentication '
+        '(authentication), Cloudflare (website and API hosting), OpenRouter and configured model providers '
+        '(AI), MongoDB Atlas (database), and Zoho Mail / ZeptoMail '
         '(transactional email). On the web, font files may be served from the '
         'Google Fonts CDN. Each provider processes data only to provide their '
         'service to us.',
@@ -139,7 +141,8 @@ const List<LegalSection> _privacySections = [
         'erased and your personal data removed, while records of expenses '
         'you shared with others are anonymised (shown as a deleted user) so '
         'their balances stay correct. You can also email '
-        'support@splitllm.com to request deletion.',
+        'support@splitllm.com from your registered email to request deletion '
+        'without installing the app. See splitllm.com/delete-account.',
   ),
   LegalSection(
     'Security',

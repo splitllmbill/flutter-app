@@ -1,6 +1,6 @@
 # SplitLLM — Flutter App (Web · Android · iOS)
 
-Smart expense-splitting app built with Flutter, featuring Supabase Authentication, Riverpod state management, LLM-powered natural language expense parsing, and a FastAPI backend. One codebase ships the hosted web app and the Android/iOS apps.
+Smart expense-splitting app built with Flutter, featuring Firebase Authentication, Riverpod state management, LLM-powered natural language expense parsing, and a FastAPI backend. One codebase ships the hosted web app and the Android/iOS apps.
 
 ## Tech Stack
 
@@ -10,7 +10,7 @@ Smart expense-splitting app built with Flutter, featuring Supabase Authenticatio
 | State Management | Riverpod |
 | Routing | go_router |
 | HTTP Client | Dio |
-| Auth | Supabase Authentication |
+| Auth | Firebase Authentication |
 | Config | flutter_dotenv (`.env`) |
 | Charts | fl_chart |
 | Hosting / CI | Cloudflare Pages + GitHub Actions |
@@ -29,7 +29,7 @@ Smart expense-splitting app built with Flutter, featuring Supabase Authenticatio
 
 ### Prerequisites
 
-- Flutter SDK ≥ 3.2.0
+- Flutter SDK 3.44.0 (matches CI)
 
 ### 1. Clone & Install
 
@@ -47,13 +47,17 @@ cp .env.example .env
 ```
 
 ```dotenv
-# .env
-SUPABASE_URL=https://YOUR_PROJECT.supabase.co
-SUPABASE_ANON_KEY=sb_publishable_xxx        # publishable/anon key — safe in client
 API_BASE_URL=http://localhost:8081
+FIREBASE_API_KEY=YOUR_FIREBASE_API_KEY
+FIREBASE_PROJECT_ID=YOUR_PROJECT
+FIREBASE_AUTH_DOMAIN=YOUR_PROJECT.firebaseapp.com
+FIREBASE_MESSAGING_SENDER_ID=YOUR_SENDER_ID
+FIREBASE_WEB_APP_ID=YOUR_WEB_APP_ID
+FIREBASE_ANDROID_APP_ID=YOUR_ANDROID_APP_ID
+GOOGLE_WEB_CLIENT_ID=YOUR_WEB_OAUTH_CLIENT_ID
 ```
 
-`.env` is git-ignored. To change Supabase or the backend URL later, just edit `.env`
+`.env` is git-ignored. To change Firebase or the backend URL later, just edit `.env`
 (local) or the GitHub Actions repo variables (production) — no Dart code changes needed.
 
 > Resolution order for each value: `.env` → `--dart-define=KEY=value` → built-in default.
@@ -83,8 +87,8 @@ Output is written to `build/web`.
 ## Mobile (Android & iOS)
 
 The `android/` and `ios/` folders are full platform projects
-(application/bundle id `com.splitllm.app`). CI builds both on every PR and
-uploads an installable APK artifact (`splitllm-android-apk`).
+(application/bundle id `com.splitllm.app`). CI analyzes/tests every PR; mobile APK/iOS builds are opt-in.
+Use [PLAY_CONSOLE.md](PLAY_CONSOLE.md) for signed Play internal bundles.
 
 ### Android
 
@@ -93,10 +97,9 @@ flutter build apk --release        # direct-install APK
 flutter build appbundle --release  # AAB for Play Store uploads
 ```
 
-Release builds are signed with the **debug key** until you create
-`android/key.properties` — copy `android/key.properties.example`, generate an
-upload keystore with the `keytool` command in that file, and rebuild. The
-keystore and `key.properties` are git-ignored; keep backups of both.
+Release builds require `android/key.properties` and an upload keystore.
+Direct-install APK workflows explicitly opt into debug signing; Play AABs
+always require a real key. See [PLAY_CONSOLE.md](PLAY_CONSOLE.md).
 
 ### iOS
 
@@ -108,17 +111,12 @@ Store/TestFlight builds need an Apple Developer team: open
 `ios/Runner.xcworkspace` in Xcode, select your team under Signing &
 Capabilities (bundle id `com.splitllm.app`), then `flutter build ipa`.
 
-### Auth deep links (one-time Supabase console setup)
+### Firebase / Google sign-in
 
-Mobile OAuth and password-reset emails return to the app through the custom
-URL scheme `com.splitllm.app` (registered in `AndroidManifest.xml` and
-`Info.plist`). In Supabase → Authentication → URL Configuration, add to
-**Redirect URLs**:
-
-- `com.splitllm.app://login-callback`
-- `com.splitllm.app://reset-password`
-
-Without these the auth emails/OAuth flows fall back to the web Site URL.
+See [GOOGLE_SIGN_IN_SETUP.md](GOOGLE_SIGN_IN_SETUP.md). Firebase owns Google
+sign-in and hosted verification/reset actions; no previous-provider callback
+allowlist is needed. Android uses the Google sign-in SDK and Web OAuth client
+ID. Configure Play app-signing certificate fingerprints before device testing.
 
 ### App icon & splash
 
@@ -135,7 +133,7 @@ dart run flutter_native_splash:create
 
 ```
 lib/
-├── main.dart                          # Entry point (loads .env, inits Supabase)
+├── main.dart                          # Entry point (loads .env, inits Firebase)
 ├── app.dart                           # MaterialApp.router
 ├── core/
 │   ├── constants/constants.dart       # Config resolved from .env / dart-define
@@ -146,8 +144,8 @@ lib/
 │   │   ├── share_model.dart
 │   │   └── filter_input_model.dart
 │   ├── services/
-│   │   ├── api_client.dart            # Dio + Supabase token interceptor
-│   │   └── auth_service.dart          # Supabase Auth abstraction
+│   │   ├── api_client.dart            # Dio + Firebase token interceptor
+│   │   └── auth_service.dart          # Firebase Auth abstraction
 │   ├── router/router.dart             # go_router with auth guard
 │   ├── providers.dart                 # Top-level Riverpod providers
 │   ├── utils/
@@ -178,7 +176,7 @@ lib/
 
 ## Environment Configuration
 
-All runtime config (`SUPABASE_URL`, `SUPABASE_ANON_KEY`, `API_BASE_URL`) is resolved
+All runtime config (`FIREBASE_PROJECT_ID`, `FIREBASE_API_KEY`, `API_BASE_URL`) is resolved
 at startup, in order of precedence:
 
 1. the bundled `.env` file (`flutter_dotenv`),
@@ -197,9 +195,10 @@ flutter build web --release --dart-define=API_BASE_URL=https://api.domain.com
 
 ## Backend Integration
 
-The Flutter app sends `Authorization: Bearer <supabase_access_token>` in all API
-requests. The FastAPI backend validates the Supabase JWT against the project's JWKS
-endpoint and reads the user id from the `sub` claim.
+The Flutter app sends `Authorization: Bearer <firebase_id_token>` in API
+requests. Firebase Admin verifies the token/project, revocation and verified
+email identity. MongoDB keeps application records and access roles.
+See the backend's `FIREBASE_SETUP.md` before migrating existing users.
 
 ## Deployment (Cloudflare Pages)
 
@@ -207,8 +206,9 @@ The web app is hosted on **Cloudflare Pages** and served from root (`/`).
 Production URL: `https://splitllm.com` (custom domain) or
 `https://splitllm.pages.dev` (Cloudflare default).
 
-The backend (FastAPI) stays on **Zoho Catalyst AppSail** — the Flutter app
-calls it via `API_BASE_URL`.
+The backend target is **Cloudflare Containers**, called through
+`API_BASE_URL=https://api.splitllm.com` after the cutover is verified.
+See the backend repository `cloudflare/README.md`.
 
 ### Automatic (CI)
 
@@ -221,8 +221,10 @@ Required GitHub repo **secrets**:
   with **Cloudflare Pages: Edit** permission
 - `CLOUDFLARE_ACCOUNT_ID` — found in the Cloudflare dashboard sidebar
 
-Required GitHub repo **variables** (same as before):
-- `API_BASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`
+Required GitHub repo **variables**:
+- `API_BASE_URL` plus public Firebase settings from `.env.example`; see
+  [GOOGLE_SIGN_IN_SETUP.md](GOOGLE_SIGN_IN_SETUP.md) for per-platform app IDs
+  and the Web OAuth client ID used by native Google sign-in.
 
 ### Manual deploy
 
@@ -254,8 +256,8 @@ would 404).
 
 - **No `--base-href` needed** — Cloudflare Pages serves from root (`/`),
   unlike Catalyst which required `--base-href /app/`.
-- Dart-defines (`API_BASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`) come from
+- Dart-defines (`API_BASE_URL`, `FIREBASE_PROJECT_ID`, `FIREBASE_API_KEY`) come from
   `.env` locally; CI passes them from GitHub Actions variables.
-- The API lives on a separate Catalyst AppSail service — see the
+- The API lives on a separate Cloudflare Container service — see the
   `github.com/splitllmbill/backend` repo.
 

@@ -4,8 +4,8 @@
 #   keytool -genkey -v -keystore ~/upload-keystore.jks -keyalg RSA \
 #     -keysize 2048 -validity 10000 -alias upload
 #
-# Without key.properties, release builds are signed with the debug key
-# (fine for CI artifacts and local testing, not for Play Store uploads).
+# Release builds require this file. Only direct-install APK jobs explicitly
+# opt into debug signing; AAB builds always require an upload key.
 storePassword=<store password>
 keyPassword=<key password>
 keyAlias=upload

@@ -24,6 +24,22 @@ concurrency:
   group: android-build-${{ github.event.issue.number || github.run_id }}
   cancel-in-progress: true
 
+env:
+  API_BASE_URL: ${{ vars.API_BASE_URL }}
+  WEB_BASE_URL: ${{ vars.WEB_BASE_URL }}
+  FIREBASE_API_KEY: ${{ vars.FIREBASE_API_KEY }}
+  FIREBASE_ANDROID_API_KEY: ${{ vars.FIREBASE_ANDROID_API_KEY }}
+  FIREBASE_IOS_API_KEY: ${{ vars.FIREBASE_IOS_API_KEY }}
+  FIREBASE_AUTH_DOMAIN: ${{ vars.FIREBASE_AUTH_DOMAIN }}
+  FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+  FIREBASE_MESSAGING_SENDER_ID: ${{ vars.FIREBASE_MESSAGING_SENDER_ID }}
+  FIREBASE_STORAGE_BUCKET: ${{ vars.FIREBASE_STORAGE_BUCKET }}
+  FIREBASE_WEB_APP_ID: ${{ vars.FIREBASE_WEB_APP_ID }}
+  FIREBASE_ANDROID_APP_ID: ${{ vars.FIREBASE_ANDROID_APP_ID }}
+  FIREBASE_IOS_APP_ID: ${{ vars.FIREBASE_IOS_APP_ID }}
+  GOOGLE_WEB_CLIENT_ID: ${{ vars.GOOGLE_WEB_CLIENT_ID }}
+  GOOGLE_IOS_CLIENT_ID: ${{ vars.GOOGLE_IOS_CLIENT_ID }}
+
 jobs:
   build:
     name: Build Android
@@ -71,25 +87,41 @@ jobs:
       # .env is a bundled pubspec asset. Without this step the build dies with
       # "No file or variants found for asset: .env". These values are public in
       # the app bundle by design, which is why they're variables, not secrets.
-      - name: Write .env (repo variables, else template)
+      - name: Write public Firebase config
         run: |
-          if [ -n "${{ vars.API_BASE_URL }}" ]; then
-            {
-              echo "API_BASE_URL=${{ vars.API_BASE_URL }}"
-              echo "SUPABASE_URL=${{ vars.SUPABASE_URL }}"
-              echo "SUPABASE_ANON_KEY=${{ vars.SUPABASE_ANON_KEY }}"
-            } > .env
+          if [ "$BUILD_TYPE" = "appbundle" ]; then
+            python3 scripts/write_ci_env.py --target android
           else
-            cp .env.example .env
+            python3 scripts/write_ci_env.py --target android --allow-placeholders
           fi
+
+      - name: Restore upload key for signed AAB
+        if: env.BUILD_TYPE == 'appbundle'
+        env:
+          UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: python3 scripts/configure_android_signing.py
 
       - name: Get dependencies
         run: flutter pub get
 
       - name: Build ${{ env.BUILD_TYPE }}
-        # Signed with the debug key unless android/key.properties exists
-        # (see android/key.properties.example); fine for direct installs.
-        run: flutter build "$BUILD_TYPE" --release
+        # APKs explicitly allow debug signing for direct installs.
+        # AABs require the restored upload key.
+        run: |
+          if [ "$BUILD_TYPE" = "apk" ]; then
+            export ORG_GRADLE_PROJECT_allowDebugReleaseSigning=true
+          fi
+          flutter build "$BUILD_TYPE" --release
+
+      - name: Verify AAB signing certificate
+        if: env.BUILD_TYPE == 'appbundle'
+        run: |
+          jarsigner -verify build/app/outputs/bundle/release/app-release.aab
+          keytool -printcert -jarfile build/app/outputs/bundle/release/app-release.aab > "$RUNNER_TEMP/cert.txt"
+          if grep -q 'CN=Android Debug' "$RUNNER_TEMP/cert.txt"; then exit 1; fi
 
       - name: Locate the artifact
         id: artifact
@@ -126,3 +158,7 @@ jobs:
             BODY="Build **$OUTCOME**. Logs are in [the run]($RUN_URL)."
           fi
           gh issue comment "${{ github.event.issue.number }}" --body "$BODY"
+
+      - name: Remove signing material
+        if: always()
+        run: rm -f android/key.properties "$RUNNER_TEMP/upload-keystore.jks" "$RUNNER_TEMP/cert.txt"

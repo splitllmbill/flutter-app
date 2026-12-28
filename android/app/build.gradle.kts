@@ -7,17 +7,30 @@ plugins {
 }
 
 // Release signing lives in android/key.properties (git-ignored; see
-// android/key.properties.example). Without it, release builds fall back to
-// the debug key so `flutter build apk --release` works on CI and fresh clones.
+// android/key.properties.example). Play builds must fail rather than silently
+// use a debug certificate. Direct-install CI APKs explicitly opt in below.
 val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
 if (keystorePropertiesFile.exists()) {
     keystorePropertiesFile.inputStream().use { keystoreProperties.load(it) }
 }
+val allowDebugReleaseSigning = providers.gradleProperty("allowDebugReleaseSigning")
+    .map { it.toBoolean() }.getOrElse(false)
+gradle.taskGraph.whenReady {
+    if (allTasks.any { it.name.contains("Release", ignoreCase = true) } &&
+        !keystorePropertiesFile.exists() && !allowDebugReleaseSigning) {
+        throw GradleException("Release signing missing: create android/key.properties. " +
+            "For direct-install APKs only, use -PallowDebugReleaseSigning=true.")
+    }
+    if (allTasks.any { it.name.equals("bundleRelease", ignoreCase = true) } &&
+        !keystorePropertiesFile.exists()) {
+        throw GradleException("Play AABs require an upload keystore; debug signing is forbidden.")
+    }
+}
 
 android {
     namespace = "com.splitllm.app"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = maxOf(36, flutter.compileSdkVersion)
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
@@ -30,7 +43,7 @@ android {
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
-        targetSdk = flutter.targetSdkVersion
+        targetSdk = maxOf(36, flutter.targetSdkVersion)
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }

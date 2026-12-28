@@ -65,10 +65,9 @@ build (e.g. a breaking API change).
    `https://github.com/<owner>/<repo>/releases/latest/download/app-release.apk`
 4. Point `android.url` at that URL via the admin call above.
 
-> **Signing:** release builds fall back to the **debug** key unless
-> `android/key.properties` exists (see `key.properties.example`). Debug-signed
-> APKs are fine for direct installs but the **Play Store rejects them** — create
-> an upload keystore before publishing to Play.
+> **Signing:** direct-install APK jobs explicitly allow debug signing. Release
+> builds otherwise require `android/key.properties`; Play AAB builds always
+> require the upload key. Use `play-internal.yml` and `PLAY_CONSOLE.md`.
 
 ---
 

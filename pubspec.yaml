@@ -1,7 +1,7 @@
 name: splitllm
 description: SplitLLM - Smart Bill Splitting App
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.0.2+2
 
 environment:
   sdk: '>=3.2.0 <4.0.0'
@@ -23,8 +23,10 @@ dependencies:
   # HTTP Client
   dio: ^5.4.0
 
-  # Supabase (Auth and Database)
-  supabase_flutter: ^2.6.0
+  # Firebase Authentication (app data remains in MongoDB).
+  firebase_core: ^5.3.0
+  firebase_auth: ^7.2.0
+  google_sign_in: ^7.2.0
 
   # UI
   fl_chart: ^1.1.1

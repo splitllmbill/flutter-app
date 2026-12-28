@@ -20,6 +20,22 @@ on:
         type: boolean
         default: true
 
+env:
+  API_BASE_URL: ${{ vars.API_BASE_URL }}
+  WEB_BASE_URL: ${{ vars.WEB_BASE_URL }}
+  FIREBASE_API_KEY: ${{ vars.FIREBASE_API_KEY }}
+  FIREBASE_ANDROID_API_KEY: ${{ vars.FIREBASE_ANDROID_API_KEY }}
+  FIREBASE_IOS_API_KEY: ${{ vars.FIREBASE_IOS_API_KEY }}
+  FIREBASE_AUTH_DOMAIN: ${{ vars.FIREBASE_AUTH_DOMAIN }}
+  FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+  FIREBASE_MESSAGING_SENDER_ID: ${{ vars.FIREBASE_MESSAGING_SENDER_ID }}
+  FIREBASE_STORAGE_BUCKET: ${{ vars.FIREBASE_STORAGE_BUCKET }}
+  FIREBASE_WEB_APP_ID: ${{ vars.FIREBASE_WEB_APP_ID }}
+  FIREBASE_ANDROID_APP_ID: ${{ vars.FIREBASE_ANDROID_APP_ID }}
+  FIREBASE_IOS_APP_ID: ${{ vars.FIREBASE_IOS_APP_ID }}
+  GOOGLE_WEB_CLIENT_ID: ${{ vars.GOOGLE_WEB_CLIENT_ID }}
+  GOOGLE_IOS_CLIENT_ID: ${{ vars.GOOGLE_IOS_CLIENT_ID }}
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -39,7 +55,7 @@ jobs:
       - run: flutter test
 
   # Mobile builds validate the android/ and ios/ platform configs and upload an
-  # installable APK. They run only when asked for from the Actions tab — the
+  # installable APK. Android also runs on PRs to validate release signing — the
   # platform folders change rarely, and an iOS build burns macOS runner minutes
   # at ten times the rate of a Linux one, which is a lot to spend on every PR.
   # Run them by hand before anything that touches android/ or ios/, and before
@@ -50,7 +66,7 @@ jobs:
   # as the web deploy (public in the bundle by design); runs without those
   # variables fall back to .env.example.
   build-android:
-    if: github.event_name == 'workflow_dispatch' && inputs.build_android
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.build_android)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -63,21 +79,14 @@ jobs:
           flutter-version: "3.44.0"
           channel: stable
           cache: true
-      - name: Write .env (repo variables, else template)
-        run: |
-          if [ -n "${{ vars.API_BASE_URL }}" ]; then
-            {
-              echo "API_BASE_URL=${{ vars.API_BASE_URL }}"
-              echo "SUPABASE_URL=${{ vars.SUPABASE_URL }}"
-              echo "SUPABASE_ANON_KEY=${{ vars.SUPABASE_ANON_KEY }}"
-            } > .env
-          else
-            cp .env.example .env
-          fi
+      - name: Write public Firebase config for Android
+        run: python3 scripts/write_ci_env.py --target android --allow-placeholders
       - run: flutter pub get
       # Signed with the debug key unless android/key.properties exists
       # (see android/key.properties.example); fine for direct installs.
       - run: flutter build apk --release
+        env:
+          ORG_GRADLE_PROJECT_allowDebugReleaseSigning: "true"
       - uses: actions/upload-artifact@v4
         with:
           name: splitllm-android-apk
@@ -94,17 +103,8 @@ jobs:
           flutter-version: "3.44.0"
           channel: stable
           cache: true
-      - name: Write .env (repo variables, else template)
-        run: |
-          if [ -n "${{ vars.API_BASE_URL }}" ]; then
-            {
-              echo "API_BASE_URL=${{ vars.API_BASE_URL }}"
-              echo "SUPABASE_URL=${{ vars.SUPABASE_URL }}"
-              echo "SUPABASE_ANON_KEY=${{ vars.SUPABASE_ANON_KEY }}"
-            } > .env
-          else
-            cp .env.example .env
-          fi
+      - name: Write public Firebase config for iOS
+        run: python3 scripts/write_ci_env.py --target ios --allow-placeholders
       - run: flutter pub get
       # No Apple signing credentials in CI; this validates the iOS project
       # compiles and links. Store/TestFlight builds are made from Xcode.
@@ -129,21 +129,14 @@ jobs:
           flutter-version: "3.44.0"
           channel: stable
           cache: true
-      - name: Write .env (repo variables, else template)
-        run: |
-          if [ -n "${{ vars.API_BASE_URL }}" ]; then
-            {
-              echo "API_BASE_URL=${{ vars.API_BASE_URL }}"
-              echo "SUPABASE_URL=${{ vars.SUPABASE_URL }}"
-              echo "SUPABASE_ANON_KEY=${{ vars.SUPABASE_ANON_KEY }}"
-            } > .env
-          else
-            cp .env.example .env
-          fi
+      - name: Write public Firebase config for release APK
+        run: python3 scripts/write_ci_env.py --target android
       - run: flutter pub get
       # Release signing uses android/key.properties if present, else the debug
       # key. Ship a real upload/release keystore before publishing widely.
       - run: flutter build apk --release
+        env:
+          ORG_GRADLE_PROJECT_allowDebugReleaseSigning: "true"
       - name: Publish APK to the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -171,13 +164,8 @@ jobs:
       # Runtime config: bundled as the .env asset and passed as dart-defines
       # by build_client.sh. These are public in the JS bundle by design, so
       # they live in Actions *variables*, not secrets.
-      - name: Write .env from repo variables
-        run: |
-          {
-            echo "API_BASE_URL=${{ vars.API_BASE_URL }}"
-            echo "SUPABASE_URL=${{ vars.SUPABASE_URL }}"
-            echo "SUPABASE_ANON_KEY=${{ vars.SUPABASE_ANON_KEY }}"
-          } > .env
+      - name: Write public Firebase config for web
+        run: python3 scripts/write_ci_env.py --target web
       - name: Build web app
         run: sh scripts/build_client.sh
       # Deploy to Cloudflare Pages (replaces the old Catalyst deploy).

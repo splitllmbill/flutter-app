@@ -1,160 +1,115 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:flutter/foundation.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+import '../constants/constants.dart';
 
-/// App user mapping
 class AppUser {
   final String uid;
   final String email;
   final String? displayName;
-
-  AppUser({
-    required this.uid,
-    required this.email,
-    this.displayName,
-  });
-
-  factory AppUser.fromSupabaseUser(User user) {
-    return AppUser(
-      uid: user.id,
-      email: user.email ?? '',
-      displayName: user.userMetadata?['full_name'] ?? user.userMetadata?['name'],
-    );
-  }
+  AppUser({required this.uid, required this.email, this.displayName});
+  factory AppUser.fromFirebaseUser(User user) => AppUser(
+    uid: user.uid, email: user.email ?? '', displayName: user.displayName,
+  );
 }
 
-/// Supabase Authentication service abstraction.
+class SignUpResult {
+  final bool requiresEmailConfirmation;
+  const SignUpResult({required this.requiresEmailConfirmation});
+}
+
+/// Firebase Authentication: email/password, Google and QR custom-token login.
 class AuthService {
-  final SupabaseClient _supabase = Supabase.instance.client;
+  static Future<void>? _googleInitialization;
+  bool get _initialized => Firebase.apps.isNotEmpty;
+  FirebaseAuth get _auth => FirebaseAuth.instance;
 
-  /// Custom URL scheme registered in AndroidManifest.xml and Info.plist.
-  /// Mobile OAuth/recovery links deep-link back into the app with it; each
-  /// full URL must be allowlisted in Supabase → Auth → URL Configuration.
-  static const String _mobileScheme = 'com.splitllm.app';
+  Stream<AppUser?> get authStateChanges => !_initialized
+      ? Stream.value(null)
+      : _auth.idTokenChanges().map((user) => user != null && user.emailVerified
+          ? AppUser.fromFirebaseUser(user) : null);
 
-  /// Stream of auth state changes.
-  Stream<AppUser?> get authStateChanges {
-    return _supabase.auth.onAuthStateChange.map((event) {
-      final session = event.session;
-      if (session == null) {
-        return null;
-      }
-      return AppUser.fromSupabaseUser(session.user);
-    });
-  }
-
-  /// Current user.
   AppUser? get currentUser {
-    final user = _supabase.auth.currentUser;
-    return user != null ? AppUser.fromSupabaseUser(user) : null;
+    if (!_initialized) return null;
+    final user = _auth.currentUser;
+    return user != null && user.emailVerified ? AppUser.fromFirebaseUser(user) : null;
   }
+  bool get isLoggedIn => currentUser != null;
 
-  /// Whether user is logged in.
-  bool get isLoggedIn => _supabase.auth.currentUser != null;
-
-  /// Get Supabase JWT token for API calls.
   Future<String?> getIdToken({bool forceRefresh = false}) async {
-    final session = _supabase.auth.currentSession;
-    if (session == null) return null;
-    
-    // In Supabase, we can use the access token directly as the JWT
-    // If it's expired, the client usually auto-refreshes it.
-    // We'll just return the session's access token.
-    return session.accessToken;
+    if (currentUser == null) return null;
+    return _auth.currentUser!.getIdToken(forceRefresh);
   }
 
-  /// Sign in with email and password.
-  Future<AuthResponse> signInWithEmail({
-    required String email,
-    required String password,
-  }) async {
-    return await _supabase.auth.signInWithPassword(
-      email: email,
-      password: password,
-    );
+  Future<UserCredential> signInWithEmail({required String email, required String password}) async {
+    final result = await _auth.signInWithEmailAndPassword(email: email, password: password);
+    if (result.user?.emailVerified != true) {
+      try {
+        await result.user?.sendEmailVerification();
+      } finally {
+        await _auth.signOut();
+      }
+      throw FirebaseAuthException(code: 'email-not-verified',
+          message: 'Open the verification email before signing in.');
+    }
+    return result;
   }
 
-  /// Send an OTP code to the user's email for passwordless login.
-  Future<void> signInWithOtp(String email) async {
-    await _supabase.auth.signInWithOtp(
-      email: email,
-      shouldCreateUser: false,
-      emailRedirectTo: kIsWeb ? null : '$_mobileScheme://login-callback',
-    );
+  Future<SignUpResult> signUpWithEmail({required String email,
+      required String password, String? displayName}) async {
+    final result = await _auth.createUserWithEmailAndPassword(email: email, password: password);
+    try {
+      if (displayName != null) await result.user!.updateDisplayName(displayName);
+      await result.user!.sendEmailVerification();
+    } finally {
+      await _auth.signOut();
+    }
+    return const SignUpResult(requiresEmailConfirmation: true);
   }
 
-  /// Verify the OTP sent to the user's email.
-  Future<AuthResponse> verifyOtp(String email, String token) async {
-    return await _supabase.auth.verifyOTP(
-      email: email,
-      token: token,
-      type: OtpType.email,
-    );
-  }
-
-  /// Exchange the one-time token released by an approved device-code flow.
-  Future<AuthResponse> verifyDeviceToken(String tokenHash) async {
-    return _supabase.auth.verifyOTP(
-      tokenHash: tokenHash,
-      type: OtpType.email,
-    );
-  }
-
-  /// Sign up with email and password.
-  Future<AuthResponse> signUpWithEmail({
-    required String email,
-    required String password,
-    String? displayName,
-  }) async {
-    return await _supabase.auth.signUp(
-      email: email,
-      password: password,
-      data: displayName != null ? {'full_name': displayName} : null,
-      emailRedirectTo: kIsWeb
-          ? '${Uri.base.origin}/login'
-          : '$_mobileScheme://login-callback',
-    );
-  }
-
-  /// Sign in with Google (OAuth).
   Future<bool> signInWithGoogle() async {
-    return await _supabase.auth.signInWithOAuth(
-      OAuthProvider.google,
-      // Web: no redirect → Supabase uses the project's Site URL. Mobile: the
-      // browser hands control back to the app via the custom scheme.
-      redirectTo: kIsWeb ? null : '$_mobileScheme://login-callback',
-      authScreenLaunchMode:
-          kIsWeb ? LaunchMode.platformDefault : LaunchMode.externalApplication,
+    if (kIsWeb) {
+      final provider = GoogleAuthProvider()..setCustomParameters({'prompt': 'select_account'});
+      try {
+        await _auth.signInWithPopup(provider);
+        return true;
+      } on FirebaseAuthException catch (error) {
+        if (error.code == 'popup-closed-by-user' || error.code == 'cancelled-popup-request') return false;
+        rethrow;
+      }
+    }
+    final clientId = AppConstants.googleWebClientId;
+    if (clientId.isEmpty) throw StateError('Configure GOOGLE_WEB_CLIENT_ID for Google sign-in.');
+    _googleInitialization ??= GoogleSignIn.instance.initialize(
+      serverClientId: clientId,
+      clientId: defaultTargetPlatform == TargetPlatform.iOS ? AppConstants.googleIosClientId : null,
     );
+    await _googleInitialization;
+    try {
+      final account = await GoogleSignIn.instance.authenticate();
+      final credential = GoogleAuthProvider.credential(idToken: account.authentication.idToken);
+      await _auth.signInWithCredential(credential);
+      return true;
+    } on GoogleSignInException catch (error) {
+      if (error.code == GoogleSignInExceptionCode.canceled) return false;
+      rethrow;
+    }
   }
 
-  /// Send password reset email.
-  Future<void> sendPasswordResetEmail(String email) async {
-    await _supabase.auth.resetPasswordForEmail(
-      email,
-      // On mobile the recovery link re-opens the app; app.dart listens for
-      // AuthChangeEvent.passwordRecovery and routes to the account screen.
-      redirectTo: kIsWeb ? null : '$_mobileScheme://reset-password',
-    );
-  }
+  Future<UserCredential> verifyDeviceToken(String customToken) =>
+      _auth.signInWithCustomToken(customToken);
 
-  /// Update password (requires recent auth).
-  Future<void> updatePassword(String newPassword) async {
-    await _supabase.auth.updateUser(UserAttributes(password: newPassword));
+  Future<void> sendPasswordResetEmail(String email) => _auth.sendPasswordResetEmail(email: email);
+  Future<void> updatePassword(String password) async => _auth.currentUser!.updatePassword(password);
+  Future<void> updateDisplayName(String name) async {
+    await _auth.currentUser!.updateDisplayName(name);
+    await _auth.currentUser!.getIdToken(true);
   }
-
-  /// Sign out.
   Future<void> signOut() async {
-    await _supabase.auth.signOut();
+    await _auth.signOut();
+    if (!kIsWeb && _googleInitialization != null) {
+      await GoogleSignIn.instance.signOut();
+    }
   }
-}
-
-/// Custom exception mapping to old FirebaseAuthException so UI code still works
-class FirebaseAuthException implements Exception {
-  final String code;
-  final String message;
-
-  FirebaseAuthException({required this.code, required this.message});
-
-  @override
-  String toString() => 'FirebaseAuthException($code): $message';
 }
