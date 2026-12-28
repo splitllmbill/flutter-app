@@ -28,7 +28,7 @@ final isAuthenticatedProvider = Provider<bool>((ref) {
 });
 
 /// Key under which the login screen caches an invite code whose /db/signup
-/// call could not run yet (email-confirmation signups return no session).
+/// call could not run yet (email verification can postpone registration).
 const pendingInviteCodeKey = 'pendingInviteCode';
 
 /// Key under which a group invite link parks its join code while the visitor

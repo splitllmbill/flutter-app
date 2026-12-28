@@ -5,7 +5,6 @@ import 'core/providers.dart';
 import 'core/router/router.dart';
 import 'core/utils/app_theme.dart';
 
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 class SplitLLMApp extends ConsumerStatefulWidget {
   const SplitLLMApp({super.key});
@@ -36,15 +35,6 @@ class _SplitLLMAppState extends ConsumerState<SplitLLMApp> {
       );
     };
 
-    Supabase.instance.client.auth.onAuthStateChange.listen((data) {
-      if (data.event == AuthChangeEvent.passwordRecovery) {
-        // When recovering password, the user is signed in and should be redirected to the account screen
-        // to update their password. We wait for a frame to let GoRouter finish its initial redirect.
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          ref.read(routerProvider).go('/user-account');
-        });
-      }
-    });
   }
 
   @override

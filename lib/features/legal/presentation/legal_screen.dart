@@ -113,7 +113,7 @@ const List<LegalSection> _privacySections = [
   ),
   LegalSection(
     'Service providers',
-    'We use a small number of processors to operate SplitLLM: Supabase '
+    'We use a small number of processors to operate SplitLLM: Firebase Authentication '
         '(authentication), Cloudflare (website and API hosting), OpenRouter and configured model providers '
         '(AI), MongoDB Atlas (database), and Zoho Mail / ZeptoMail '
         '(transactional email). On the web, font files may be served from the '

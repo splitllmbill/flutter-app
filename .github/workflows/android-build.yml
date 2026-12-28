@@ -24,6 +24,20 @@ concurrency:
   group: android-build-${{ github.event.issue.number || github.run_id }}
   cancel-in-progress: true
 
+env:
+  API_BASE_URL: ${{ vars.API_BASE_URL }}
+  WEB_BASE_URL: ${{ vars.WEB_BASE_URL }}
+  FIREBASE_API_KEY: ${{ vars.FIREBASE_API_KEY }}
+  FIREBASE_AUTH_DOMAIN: ${{ vars.FIREBASE_AUTH_DOMAIN }}
+  FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+  FIREBASE_MESSAGING_SENDER_ID: ${{ vars.FIREBASE_MESSAGING_SENDER_ID }}
+  FIREBASE_STORAGE_BUCKET: ${{ vars.FIREBASE_STORAGE_BUCKET }}
+  FIREBASE_WEB_APP_ID: ${{ vars.FIREBASE_WEB_APP_ID }}
+  FIREBASE_ANDROID_APP_ID: ${{ vars.FIREBASE_ANDROID_APP_ID }}
+  FIREBASE_IOS_APP_ID: ${{ vars.FIREBASE_IOS_APP_ID }}
+  GOOGLE_WEB_CLIENT_ID: ${{ vars.GOOGLE_WEB_CLIENT_ID }}
+  GOOGLE_IOS_CLIENT_ID: ${{ vars.GOOGLE_IOS_CLIENT_ID }}
+
 jobs:
   build:
     name: Build Android
@@ -71,17 +85,8 @@ jobs:
       # .env is a bundled pubspec asset. Without this step the build dies with
       # "No file or variants found for asset: .env". These values are public in
       # the app bundle by design, which is why they're variables, not secrets.
-      - name: Write .env (repo variables, else template)
-        run: |
-          if [ -n "${{ vars.API_BASE_URL }}" ]; then
-            {
-              echo "API_BASE_URL=${{ vars.API_BASE_URL }}"
-              echo "SUPABASE_URL=${{ vars.SUPABASE_URL }}"
-              echo "SUPABASE_ANON_KEY=${{ vars.SUPABASE_ANON_KEY }}"
-            } > .env
-          else
-            cp .env.example .env
-          fi
+      - name: Write public Firebase config
+        run: python3 scripts/write_ci_env.py --target android --allow-placeholders
 
       - name: Get dependencies
         run: flutter pub get

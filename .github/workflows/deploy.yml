@@ -20,6 +20,20 @@ on:
         type: boolean
         default: true
 
+env:
+  API_BASE_URL: ${{ vars.API_BASE_URL }}
+  WEB_BASE_URL: ${{ vars.WEB_BASE_URL }}
+  FIREBASE_API_KEY: ${{ vars.FIREBASE_API_KEY }}
+  FIREBASE_AUTH_DOMAIN: ${{ vars.FIREBASE_AUTH_DOMAIN }}
+  FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+  FIREBASE_MESSAGING_SENDER_ID: ${{ vars.FIREBASE_MESSAGING_SENDER_ID }}
+  FIREBASE_STORAGE_BUCKET: ${{ vars.FIREBASE_STORAGE_BUCKET }}
+  FIREBASE_WEB_APP_ID: ${{ vars.FIREBASE_WEB_APP_ID }}
+  FIREBASE_ANDROID_APP_ID: ${{ vars.FIREBASE_ANDROID_APP_ID }}
+  FIREBASE_IOS_APP_ID: ${{ vars.FIREBASE_IOS_APP_ID }}
+  GOOGLE_WEB_CLIENT_ID: ${{ vars.GOOGLE_WEB_CLIENT_ID }}
+  GOOGLE_IOS_CLIENT_ID: ${{ vars.GOOGLE_IOS_CLIENT_ID }}
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -63,17 +77,8 @@ jobs:
           flutter-version: "3.44.0"
           channel: stable
           cache: true
-      - name: Write .env (repo variables, else template)
-        run: |
-          if [ -n "${{ vars.API_BASE_URL }}" ]; then
-            {
-              echo "API_BASE_URL=${{ vars.API_BASE_URL }}"
-              echo "SUPABASE_URL=${{ vars.SUPABASE_URL }}"
-              echo "SUPABASE_ANON_KEY=${{ vars.SUPABASE_ANON_KEY }}"
-            } > .env
-          else
-            cp .env.example .env
-          fi
+      - name: Write public Firebase config for Android
+        run: python3 scripts/write_ci_env.py --target android --allow-placeholders
       - run: flutter pub get
       # Signed with the debug key unless android/key.properties exists
       # (see android/key.properties.example); fine for direct installs.
@@ -96,17 +101,8 @@ jobs:
           flutter-version: "3.44.0"
           channel: stable
           cache: true
-      - name: Write .env (repo variables, else template)
-        run: |
-          if [ -n "${{ vars.API_BASE_URL }}" ]; then
-            {
-              echo "API_BASE_URL=${{ vars.API_BASE_URL }}"
-              echo "SUPABASE_URL=${{ vars.SUPABASE_URL }}"
-              echo "SUPABASE_ANON_KEY=${{ vars.SUPABASE_ANON_KEY }}"
-            } > .env
-          else
-            cp .env.example .env
-          fi
+      - name: Write public Firebase config for iOS
+        run: python3 scripts/write_ci_env.py --target ios --allow-placeholders
       - run: flutter pub get
       # No Apple signing credentials in CI; this validates the iOS project
       # compiles and links. Store/TestFlight builds are made from Xcode.
@@ -131,17 +127,8 @@ jobs:
           flutter-version: "3.44.0"
           channel: stable
           cache: true
-      - name: Write .env (repo variables, else template)
-        run: |
-          if [ -n "${{ vars.API_BASE_URL }}" ]; then
-            {
-              echo "API_BASE_URL=${{ vars.API_BASE_URL }}"
-              echo "SUPABASE_URL=${{ vars.SUPABASE_URL }}"
-              echo "SUPABASE_ANON_KEY=${{ vars.SUPABASE_ANON_KEY }}"
-            } > .env
-          else
-            cp .env.example .env
-          fi
+      - name: Write public Firebase config for release APK
+        run: python3 scripts/write_ci_env.py --target android
       - run: flutter pub get
       # Release signing uses android/key.properties if present, else the debug
       # key. Ship a real upload/release keystore before publishing widely.
@@ -175,13 +162,8 @@ jobs:
       # Runtime config: bundled as the .env asset and passed as dart-defines
       # by build_client.sh. These are public in the JS bundle by design, so
       # they live in Actions *variables*, not secrets.
-      - name: Write .env from repo variables
-        run: |
-          {
-            echo "API_BASE_URL=${{ vars.API_BASE_URL }}"
-            echo "SUPABASE_URL=${{ vars.SUPABASE_URL }}"
-            echo "SUPABASE_ANON_KEY=${{ vars.SUPABASE_ANON_KEY }}"
-          } > .env
+      - name: Write public Firebase config for web
+        run: python3 scripts/write_ci_env.py --target web
       - name: Build web app
         run: sh scripts/build_client.sh
       # Deploy to Cloudflare Pages (replaces the old Catalyst deploy).

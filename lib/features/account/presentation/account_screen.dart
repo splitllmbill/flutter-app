@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:qr_flutter/qr_flutter.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/constants/constants.dart';
 import '../../../core/constants/currencies.dart';
 import '../../../core/providers.dart';
@@ -80,11 +79,9 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
         'fxRates': _fxRates,
       });
       
-      // Also update Supabase metadata so the auth provider sees the new name
+      // Keep the Firebase display name consistent with the app profile.
       try {
-        await Supabase.instance.client.auth.updateUser(
-          UserAttributes(data: {'full_name': newName}),
-        );
+        await ref.read(authServiceProvider).updateDisplayName(newName);
       } catch (_) {}
 
       if (!mounted) return;
@@ -145,7 +142,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
         final authService = ref.read(authServiceProvider);
         await authService.updatePassword(newPasswordController.text);
         // Also update backend
-        // Supabase holds the credential; this only notifies the backend.
+        // Firebase holds the credential; this only notifies the backend.
         await ref.read(apiClientProvider).put('/db/changePassword', data: {});
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
