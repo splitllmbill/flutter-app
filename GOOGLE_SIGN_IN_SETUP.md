@@ -12,7 +12,8 @@ reference-app credentials or users are copied.
    Android Firebase app. The certificate Play uses is the one internal testers
    receive; an upload-key fingerprint alone does not cover it.
 4. Set Flutter GitHub public variables, also listed in `.env.example`:
-   FIREBASE_API_KEY, FIREBASE_PROJECT_ID, FIREBASE_AUTH_DOMAIN,
+   FIREBASE_API_KEY (web), FIREBASE_ANDROID_API_KEY (Android),
+   FIREBASE_PROJECT_ID, FIREBASE_AUTH_DOMAIN,
    FIREBASE_MESSAGING_SENDER_ID, FIREBASE_WEB_APP_ID, FIREBASE_ANDROID_APP_ID,
    optional FIREBASE_STORAGE_BUCKET, and GOOGLE_WEB_CLIENT_ID. Native Google
    sign-in uses the Web OAuth client ID as serverClientId. Do not use an Android
@@ -37,3 +38,6 @@ For deferred iOS, configure FIREBASE_IOS_APP_ID and GOOGLE_IOS_CLIENT_ID and set
 Xcode GOOGLE_REVERSED_CLIENT_ID for the Info.plist callback URL scheme.
 
 Reference: https://firebase.google.com/docs/auth/flutter/federated-auth
+
+Use the Android API key from the registered Android app config if it differs
+from the web key. The per-platform key overrides the shared key.

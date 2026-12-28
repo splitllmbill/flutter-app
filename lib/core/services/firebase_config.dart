@@ -11,7 +11,9 @@ FirebaseOptions firebaseOptions() {
     return value;
   }
   return FirebaseOptions(
-    apiKey: requireValue('FIREBASE_API_KEY'),
+    apiKey: AppConstants.firebaseValue('FIREBASE_${platform}_API_KEY').isNotEmpty
+        ? AppConstants.firebaseValue('FIREBASE_${platform}_API_KEY')
+        : requireValue('FIREBASE_API_KEY'),
     appId: requireValue('FIREBASE_${platform}_APP_ID'),
     messagingSenderId: requireValue('FIREBASE_MESSAGING_SENDER_ID'),
     projectId: requireValue('FIREBASE_PROJECT_ID'),

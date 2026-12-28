@@ -15,6 +15,8 @@ env:
   API_BASE_URL: ${{ vars.API_BASE_URL }}
   WEB_BASE_URL: ${{ vars.WEB_BASE_URL }}
   FIREBASE_API_KEY: ${{ vars.FIREBASE_API_KEY }}
+  FIREBASE_ANDROID_API_KEY: ${{ vars.FIREBASE_ANDROID_API_KEY }}
+  FIREBASE_IOS_API_KEY: ${{ vars.FIREBASE_IOS_API_KEY }}
   FIREBASE_AUTH_DOMAIN: ${{ vars.FIREBASE_AUTH_DOMAIN }}
   FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
   FIREBASE_MESSAGING_SENDER_ID: ${{ vars.FIREBASE_MESSAGING_SENDER_ID }}
@@ -58,22 +60,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
-          python3 - <<'PY'
-          import base64, os
-          from pathlib import Path
-          names = ['UPLOAD_KEYSTORE_BASE64', 'STORE_PASSWORD', 'KEY_PASSWORD', 'KEY_ALIAS']
-          if any(not os.environ.get(name) for name in names):
-              raise SystemExit('Configure all four Android upload-signing secrets')
-          key = Path(os.environ['RUNNER_TEMP']) / 'upload-keystore.jks'
-          key.write_bytes(base64.b64decode(os.environ['UPLOAD_KEYSTORE_BASE64'], validate=True))
-          key.chmod(0o600)
-          def escape(value):
-              raw = value.encode('utf-16-be')
-              return ''.join('\\u%04x' % int.from_bytes(raw[i:i+2], 'big') for i in range(0, len(raw), 2))
-          values = {'storeFile': str(key), 'storePassword': os.environ['STORE_PASSWORD'],
-                    'keyPassword': os.environ['KEY_PASSWORD'], 'keyAlias': os.environ['KEY_ALIAS']}
-          Path('android/key.properties').write_text(''.join(f'{k}={escape(v)}\n' for k, v in values.items()))
-          PY
+          python3 scripts/configure_android_signing.py
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
       - run: flutter test

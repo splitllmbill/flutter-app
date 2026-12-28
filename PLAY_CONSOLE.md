@@ -74,3 +74,24 @@ References:
 - https://support.google.com/googleplay/android-developer/answer/9845334
 - https://support.google.com/googleplay/android-developer/answer/14151465
 - https://support.google.com/googleplay/android-developer/answer/11926878
+
+For a pre-merge signed AAB, the existing **Build Android APK** workflow also
+supports build_type=appbundle on the release branch and restores the same
+upload key. It builds without contacting the API; this does not establish
+backend readiness or authorize publishing to testers.
+
+## Configuration completed on 28 December 2026
+
+- [x] Firebase project `splitllm-4a722` web/Android config verified; Google and
+  email/password providers enabled and authorized domains checked.
+- [x] Public Android/web configuration synchronized to GitHub Actions variables.
+- [x] Upload key generated, encrypted signing secrets added to GitHub Actions,
+  and its SHA-1/SHA-256 certificates registered in Firebase.
+- [x] Backend Firebase Admin credentials configured locally and verified against
+  Google APIs without connecting to MongoDB.
+- [ ] Back up the upload keystore and passwords off-machine.
+- [ ] Deploy/accept the API and run real-device tests after database access is
+  authorized. No MongoDB connections or modifications are part of this setup.
+- [ ] Register the separate Play app-signing certificate after Play enrollment.
+
+Private local signing material is gitignored. Never commit it or attach it to a PR.

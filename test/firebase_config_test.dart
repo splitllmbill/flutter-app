@@ -26,6 +26,18 @@ FIREBASE_ANDROID_APP_ID=1:1234:android:test
     expect(firebaseOptions, throwsA(isA<StateError>()));
   });
 
+  test('Android uses its own API key when Firebase assigns different keys', () {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    dotenv.testLoad(fileInput: '''
+FIREBASE_API_KEY=web-public-key
+FIREBASE_ANDROID_API_KEY=android-public-key
+FIREBASE_PROJECT_ID=splitllm-test
+FIREBASE_MESSAGING_SENDER_ID=1234
+FIREBASE_ANDROID_APP_ID=1:1234:android:test
+''');
+    expect(firebaseOptions().apiKey, 'android-public-key');
+  });
+
   test('a widget test without a Firebase app remains signed out', () {
     final auth = AuthService();
     expect(auth.currentUser, isNull);

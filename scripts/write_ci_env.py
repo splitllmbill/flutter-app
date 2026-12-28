@@ -7,6 +7,7 @@ PUBLIC_KEYS = (
     'API_BASE_URL', 'WEB_BASE_URL', 'FIREBASE_API_KEY', 'FIREBASE_AUTH_DOMAIN',
     'FIREBASE_PROJECT_ID', 'FIREBASE_MESSAGING_SENDER_ID', 'FIREBASE_STORAGE_BUCKET',
     'FIREBASE_WEB_APP_ID', 'FIREBASE_ANDROID_APP_ID', 'FIREBASE_IOS_APP_ID',
+    'FIREBASE_ANDROID_API_KEY', 'FIREBASE_IOS_API_KEY',
     'GOOGLE_WEB_CLIENT_ID', 'GOOGLE_IOS_CLIENT_ID',
 )
 
@@ -17,7 +18,9 @@ def main():
     parser.add_argument('--allow-placeholders', action='store_true')
     args = parser.parse_args()
     values = {key: os.environ.get(key, '').strip() for key in PUBLIC_KEYS}
-    required = ['API_BASE_URL', 'FIREBASE_API_KEY', 'FIREBASE_PROJECT_ID',
+    platform_key = f'FIREBASE_{args.target.upper()}_API_KEY'
+    api_key = platform_key if values.get(platform_key) else 'FIREBASE_API_KEY'
+    required = ['API_BASE_URL', api_key, 'FIREBASE_PROJECT_ID',
                 'FIREBASE_MESSAGING_SENDER_ID', f'FIREBASE_{args.target.upper()}_APP_ID']
     if args.target == 'web':
         required.append('FIREBASE_AUTH_DOMAIN')
