@@ -77,4 +77,4 @@ item means implemented in this branch, not deployed or accepted on a device.
   durable write idempotency. Cloudflare hosting alone does not make it usable.
 - iOS: Apple program enrollment, signing, TestFlight and store assets.
 - Database/auth migration to Cloudflare is not part of hosting migration;
-  MongoDB Atlas and Supabase remain. QuickML and mail remain external providers.
+  MongoDB Atlas and Supabase remain. OpenRouter and mail remain external providers.

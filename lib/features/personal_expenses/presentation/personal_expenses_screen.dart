@@ -25,7 +25,7 @@ class _PersonalExpensesScreenState extends ConsumerState<PersonalExpensesScreen>
   final _chatController = TextEditingController();
   final _scrollController = ScrollController();
   final List<Map<String, dynamic>> _chatMessages = [];
-  String _activeModel = 'gemini-1.5-flash';
+  String _activeModel = 'Not configured';
 
   @override
   void initState() {
@@ -50,7 +50,8 @@ class _PersonalExpensesScreenState extends ConsumerState<PersonalExpensesScreen>
       final list = data is List ? data : (data['expenses'] ?? []);
       setState(() {
         _expenses = list.map<ExpenseModel>((e) => ExpenseModel.fromJson(e)).toList();
-        _activeModel = modelResponse.data['activeModel'] ?? 'gemini-1.5-flash';
+        final selected = modelResponse.data['activeModel'] as String?;
+        _activeModel = selected == null || selected.isEmpty ? 'Not configured' : selected;
         _isLoading = false;
       });
     } catch (e) {

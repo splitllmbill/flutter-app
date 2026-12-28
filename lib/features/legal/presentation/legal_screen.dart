@@ -105,15 +105,16 @@ const List<LegalSection> _privacySections = [
   LegalSection(
     'AI processing',
     'Receipt images and expense text that you submit are processed by large '
-        'language models hosted on Zoho Catalyst (QuickML) solely to extract '
+        'language models accessed through OpenRouter and the configured model '
+        'providers to extract '
         'expense details (amount, date, merchant, items). The output is shown '
-        'to you for confirmation before anything is saved. Your data is not '
-        'used to train these models.',
+        'to you for confirmation before anything is saved. Data handling '
+        'depends on the selected provider and its processing terms.',
   ),
   LegalSection(
     'Service providers',
     'We use a small number of processors to operate SplitLLM: Supabase '
-        '(authentication), Cloudflare (website and API hosting), Zoho QuickML '
+        '(authentication), Cloudflare (website and API hosting), OpenRouter and configured model providers '
         '(AI), MongoDB Atlas (database), and Zoho Mail / ZeptoMail '
         '(transactional email). On the web, font files may be served from the '
         'Google Fonts CDN. Each provider processes data only to provide their '

@@ -64,7 +64,7 @@ Answers reflect the actual implementation — see `/privacy` for the full text.
 - Deletion: in-app (Account → Delete Account) + email support@splitllm.com.
   Play's "account deletion URL": link the public deletion instructions
   (https://splitllm.com/delete-account) and mention the support email.
-- Processors to name if asked: Supabase (auth), Cloudflare (web/API hosting), Zoho QuickML (AI), MongoDB Atlas (DB), ZeptoMail (email).
+- Processors to name if asked: Supabase (auth), Cloudflare (web/API hosting), OpenRouter (AI), MongoDB Atlas (DB), ZeptoMail (email).
 
 ## Content rating (IARC / Apple age rating)
 
