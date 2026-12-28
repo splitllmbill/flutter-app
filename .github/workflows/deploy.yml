@@ -39,7 +39,7 @@ jobs:
       - run: flutter test
 
   # Mobile builds validate the android/ and ios/ platform configs and upload an
-  # installable APK. They run only when asked for from the Actions tab — the
+  # installable APK. Android also runs on PRs to validate release signing — the
   # platform folders change rarely, and an iOS build burns macOS runner minutes
   # at ten times the rate of a Linux one, which is a lot to spend on every PR.
   # Run them by hand before anything that touches android/ or ios/, and before
@@ -50,7 +50,7 @@ jobs:
   # as the web deploy (public in the bundle by design); runs without those
   # variables fall back to .env.example.
   build-android:
-    if: github.event_name == 'workflow_dispatch' && inputs.build_android
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.build_android)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
