@@ -64,7 +64,7 @@ Answers reflect the actual implementation — see `/privacy` for the full text.
 - Deletion: in-app (Account → Delete Account) + email support@splitllm.com.
   Play's "account deletion URL": link the public deletion instructions
   (https://splitllm.com/delete-account) and mention the support email.
-- Processors to name if asked: Supabase (auth), Cloudflare (web/API hosting), OpenRouter (AI), MongoDB Atlas (DB), ZeptoMail (email).
+- Processors to name if asked: Firebase Authentication (auth), Cloudflare (web/API hosting), OpenRouter (AI), MongoDB Atlas (DB), ZeptoMail (email).
 
 ## Content rating (IARC / Apple age rating)
 
@@ -79,10 +79,10 @@ questionnaire accordingly.
       from an existing user, so reviewers cannot self-register. Create a demo
       user, put its email+password in App Review notes / Play testing
       instructions, and note that signup is invite-gated.
-- [ ] Supabase → Auth → URL Configuration: add
-      `com.splitllm.app://login-callback` and `com.splitllm.app://reset-password`.
-- [ ] `SUPABASE_SERVICE_ROLE_KEY` set as a Cloudflare Worker secret so account deletion
-      also removes the auth record.
+- [ ] Firebase Google/Email providers, authorized web domains and Android
+      Play signing fingerprints configured (GOOGLE_SIGN_IN_SETUP.md).
+- [ ] Firebase Admin credential configured on the Cloudflare API so deletion
+      removes the auth record; preserve imported existing user UIDs.
 - [ ] Play: upload keystore created (`android/key.properties.example`),
       `flutter build appbundle --release`.
 - [ ] Apple: team selected in Xcode, `flutter build ipa`, encryption question

@@ -7,7 +7,8 @@ does not claim a Play Console upload, live Cloudflare cutover or device test.
 
 1. Deploy and accept the Cloudflare API (`backend/cloudflare/README.md`).
    Set Flutter repository variable `API_BASE_URL=https://api.splitllm.com`.
-   Set the existing `SUPABASE_URL` and public `SUPABASE_ANON_KEY` variables.
+   Set public Firebase client variables from `.env.example` and
+   `GOOGLE_SIGN_IN_SETUP.md`; Admin credentials belong only on the API.
 2. Create an upload keystore with `keytool` (example command in
    `android/key.properties.example`). Use a password manager for its passwords;
    back up the key off-machine. Reuse any established upload key if one exists.
@@ -35,8 +36,8 @@ does not claim a Play Console upload, live Cloudflare cutover or device test.
    roll it out to internal testing. Share the opt-in link; testers must use
    an allowed Google account. Confirm installation from Play, not an old APK.
 5. In App integrity, copy **app-signing** SHA-1/SHA-256 fingerprints. Configure
-   Google OAuth for the package and Play signing certificate, not only your
-   local upload/debug certificate. Test Google sign-in from the Play install.
+   the Firebase Android app and Google OAuth with the Play signing certificate
+   as well as your local upload/debug certificate. Test Google sign-in from the Play install.
 6. Provide an active demo account/invite instructions anywhere reviewer access
    is requested. Complete whatever app setup/content declarations the Console
    requires; full public listing setup is needed before closed/public rollout.
@@ -56,7 +57,7 @@ The store draft is a starting point; verify every answer against live features.
 - [ ] UPI app handoff; pending settlement and creditor confirmation.
 - [ ] Personal expenses, import and recurring expense smoke checks.
 - [ ] Small Android screen, keyboard, back button and large system font.
-- [ ] Delete a disposable account; verify Supabase and personal data removal.
+- [ ] Delete a disposable account; verify Firebase and personal data removal.
 - [ ] Verify privacy/deletion pages and receipt of a support/deletion email.
 
 Debug-signed sideload installs may need uninstalling before a Play-signed app

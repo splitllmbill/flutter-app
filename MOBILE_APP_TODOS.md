@@ -23,16 +23,17 @@ item means implemented in this branch, not deployed or accepted on a device.
 - [ ] Deploy API; verify `/ready` on `https://api.splitllm.com` with Mongo connected.
 - [ ] Validate existing data, expense writes, scheduled reminders and recurring
       postings on Cloudflare. Follow backend `cloudflare/README.md`.
-- [ ] Set Flutter repo variables API_BASE_URL, SUPABASE_URL, SUPABASE_ANON_KEY;
+- [ ] Set Flutter repo variables API_BASE_URL, Firebase client settings from `.env.example`;
       rebuild Pages and Android using the verified Cloudflare URL.
 - [ ] Create/reuse and privately back up an upload key; configure four GitHub
       signing secrets in `PLAY_CONSOLE.md`. Confirm unused version code.
 - [ ] Run signed AAB workflow; verify output signature and effective target SDK.
-- [ ] Supabase callback allowlist: `com.splitllm.app://login-callback` and
-      `com.splitllm.app://reset-password`; verify Google OAuth signing setup.
-- [ ] Set SUPABASE_SERVICE_ROLE_KEY on Cloudflare. Test full deletion using a
-      disposable account; Cloudflare requires successful auth deletion before application cleanup.
-      Test provider-failure handling as well as the successful path.
+- [ ] Firebase Google/Email providers, authorized web domains and Android
+      signing fingerprints configured; confirm selected project/app IDs match.
+- [ ] Set FIREBASE_PROJECT_ID and FIREBASE_SERVICE_ACCOUNT_KEY on the API.
+      Test full auth/application deletion, including provider-failure handling.
+- [ ] Import/validate existing auth users with preserved UIDs before cutover;
+      prove that existing Mongo groups/balances/roles resolve to the same user.
 - [ ] Verify email provider credentials AND DB-backed emailEnabled/provider
       settings. Confirm a real invite and reset email arrive.
 - [ ] Verify text/receipt AI credentials and DB flags; do not promise a scan
@@ -55,7 +56,7 @@ item means implemented in this branch, not deployed or accepted on a device.
 - [ ] Set `/version` to a real Play update URL; avoid blocking testers on a URL
       unavailable to their account/track.
 - [ ] Native invite links currently open web. Disclose this limitation; App Links
-      can follow without changing Supabase callback ownership.
+      can follow without changing Firebase native auth handling.
 - [ ] Crash reporting and support process for tester feedback.
 - [ ] If required by the developer account: closed test with 12 continuously
       opted-in testers for 14 days, then apply for production access. Internal
@@ -77,4 +78,4 @@ item means implemented in this branch, not deployed or accepted on a device.
   durable write idempotency. Cloudflare hosting alone does not make it usable.
 - iOS: Apple program enrollment, signing, TestFlight and store assets.
 - Database/auth migration to Cloudflare is not part of hosting migration;
-  MongoDB Atlas and Supabase remain. OpenRouter and mail remain external providers.
+  MongoDB Atlas and Firebase Auth remain. OpenRouter and mail remain external providers.
